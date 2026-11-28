@@ -200,4 +200,23 @@ t.test("dim_hs.stop cancels a pending redraw so no canvas is created after stop"
     t.eq(created, 0, "no canvas created after stop")
 end)
 
+t.test("an above window on an adjacent display is masked from a spilling shadow", function()
+    -- Display B is to the right of Display A (x=1920..3840).
+    -- Focused window sits at the right edge of Display A; its 16px shadow spills into Display B.
+    -- An above window on Display B overlaps that spilled shadow.
+    local right_full = { x = 1920, y = 0, w = 1920, h = 1080 }
+    local focus = {
+        focused = { x = 1000, y = 100, w = 920, h = 500 },
+        above = { { x = 1920, y = 100, w = 300, h = 200 } },
+    }
+    local els = dim.layer(nil, focus, right_full, 0, 10, 16)
+    local has_copy = false
+    for _, e in ipairs(els or {}) do
+        if e.compositeRule == "copy" then
+            has_copy = true
+        end
+    end
+    t.eq(has_copy, true, "above window on adjacent display masked from spilled shadow")
+end)
+
 t.done("dim")

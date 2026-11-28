@@ -115,6 +115,8 @@ function M.layer(dim_scene, focus, full, strength, radius, size, own, shadow_col
             roundedRectRadii = own_corners,
             frame = relative(hole, full),
         }
+    end
+    if hole and (overlap(hole, full) or shadow) then
         -- A window in front of the focused one is dimmed where it covers the
         -- hole too, and takes none of the shadow. copy sets it to the dim
         -- exactly (none, with no dim), so where it reaches past the hole it

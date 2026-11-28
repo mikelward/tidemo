@@ -148,7 +148,8 @@ end
 function M.nmaster(ws, delta)
     local o = ws.opts[ws.mode]
     if o and o.nmaster then
-        o.nmaster = math.max(1, o.nmaster + delta)
+        local floor = ws.mode == "tile" and 0 or 1
+        o.nmaster = math.max(floor, o.nmaster + delta)
     end
 end
 
