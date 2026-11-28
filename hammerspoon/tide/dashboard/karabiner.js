@@ -391,6 +391,7 @@ export function withSwaps(configText, want, owned) {
   for (const d of profile.devices) {
     if (!isObject(d) || !isObject(d.identifiers)) continue;
     const id = d.identifiers;
+    if (id.is_keyboard !== true || id.is_pointing_device === true) continue;
     const wanted = apple.some((a) => sameDevice(d, a));
     const prefix = deviceKey(id);
     const mine = [...had].some((k) => k.startsWith(prefix));

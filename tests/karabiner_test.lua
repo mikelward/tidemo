@@ -746,6 +746,23 @@ t.test("the built-in keyboard's swap goes in the entry Karabiner already has for
     t.eq(swaps_of(p.devices[1].simple_modifications), APPLE)
 end)
 
+t.test("the built-in trackpad sharing 0:0 with the keyboard keeps its own simple_modifications", function()
+    local config = EMPTY_CONFIG:gsub('"selected": true,', '"selected": true, "devices": ['
+        .. '{"identifiers": {"is_keyboard": true}},'
+        .. '{"identifiers": {"is_pointing_device": true}, "simple_modifications": [{"from": {"key_code": "left_command"}, "to": [{"key_code": "left_option"}]}]}'
+        .. '],', 1)
+    local m = machine(with_assets(config, { ["pc-terminal.json"] = SWAP_RULE }))
+    m.k.check()
+    local apple = m.k.apple_keyboards(BUILT_IN)
+    t.eq(m.k.set_swaps({ swap = true, apple = apple }), true)
+    -- A second run with owned already recording device:0:0:* must not strip the trackpad.
+    t.eq(m.k.set_swaps({ swap = true, apple = apple }), true)
+    local p = profile(m)
+    t.eq(#p.devices, 2)
+    t.eq(swaps_of(p.devices[2].simple_modifications), { left_command = "left_option" },
+        "pointing device simple_modifications untouched")
+end)
+
 t.test("tide's own rule, copied for Karabiner's swap, still reads as complete", function()
     local keys = require("tide.keys")
     local file = read_file("hammerspoon/tide/karabiner/tide.json")
@@ -836,14 +853,20 @@ t.test("a profile you delete leaves its swaps behind, not on the profile selecte
     t.eq(swaps_in(m, 1).left_control, "escape", "yours stays when the swap goes")
 end)
 
-t.test("a failed set_swaps leaves self.swap and the saved setting unchanged", function()
+t.test("a failed set_swaps leaves self.swap, self.want and the saved setting unchanged", function()
     local m = machine(with_assets("{bad json", { ["pc-terminal.json"] = SWAP_RULE }))
     t.eq(m.k.swap, false)
     local ok, err = m.k.set_swaps({ swap = true, apple = {} })
     t.eq(ok, nil)
     t.eq(type(err), "string")
     t.eq(m.k.swap, false, "swap stays false when check failed")
+    t.eq(m.k.want, nil, "want rolled back when check failed")
     t.eq(m.settings[karabiner.SWAP_KEY], nil, "setting not flipped on failure")
+    -- After repairing karabiner.json, a periodic check() must not install
+    -- the failed swaps while self.swap is still false.
+    m.files[CONFIG] = EMPTY_CONFIG
+    m.k.check()
+    t.eq(swaps_in(m, 1), {}, "no mismatched swaps installed on later check")
 end)
 
 t.done("karabiner")
