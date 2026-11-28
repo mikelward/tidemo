@@ -261,6 +261,14 @@ function M.new(tide)
     function self.show(tab)
         local want = launcherpage.page_scope(tab)
         if visible then
+            if not loaded then
+                if want == scope then
+                    close(true)
+                else
+                    scope = want
+                end
+                return
+            end
             scope = want
             push(string.format("tide.press(%q)", want))
             return
