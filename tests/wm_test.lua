@@ -1637,4 +1637,78 @@ t.test("with no display, a new window and the layout keys wait for one", functio
     t.eq(wm.windows[3].floating, true)
 end)
 
+t.test("Super+Shift+PgDn moves the window without parking or minimizing it on the way", function()
+    local a, wm = setup(1)
+    a.focus_ = 1
+    a.calls = {}
+    wm:act("move_ws", 1)
+    t.eq(wm.current, "re")
+    t.eq(wm.windows[1].ws, "re")
+    for _, c in ipairs(a.calls) do
+        t.eq(c ~= "frame 1", true, "never parked off screen on the way")
+        t.eq(c ~= "focus none", true, "never dropped focus on the way")
+    end
+    local a2 = fake.new()
+    a2.add(1, {})
+    local wm2 = wm_mod.new(a2, { hide = "minimize" })
+    wm2:sync()
+    wm2:retile()
+    a2.focus_ = 1
+    a2.calls = {}
+    wm2:act("move_ws", 1)
+    t.eq(wm2.current, "re")
+    for _, c in ipairs(a2.calls) do
+        t.eq(c ~= "minimize 1", true, "never minimized on the way")
+    end
+end)
+
+t.test("repeated moved events while dragging keep only one poll timer", function()
+    local a, wm = setup(2)
+    a.buttons = true
+    a.wins[1].frame = { x = 0, y = 25, w = 900, h = 1055 }
+    for _ = 1, 5 do
+        wm:moved(1)
+    end
+    -- Only one active timer should fire on tick, not five overlapping chains.
+    local active = 0
+    for _, tm in ipairs(a.timers) do
+        if not tm.stopped then
+            active = active + 1
+        end
+    end
+    t.eq(active, 1, "one poll timer for the drag")
+end)
+
+t.test("Super+Z on the only window does not mark a parked window urgent when macOS passes focus", function()
+    local a, wm = setup(2)
+    wm:send(2, "re")
+    a.focus_ = 1
+    wm:focused(1)
+    wm:act("minimize")
+    -- macOS shifts focus to the parked window on "re" after minimizing 1.
+    a.focus_ = 2
+    wm:focused(2)
+    t.eq(wm:attention_windows(), {}, "parked window is not falsely marked urgent")
+    t.eq(wm.current, "in", "stays on the workspace showing")
+end)
+
+t.test("with no display, a saved window, send and toggle_float wait for one", function()
+    local a = fake.new()
+    a.screens_ = {}
+    a.pointer_uuid = nil
+    a.add(1, { title = "saved" })
+    a.add(2, { subrole = "AXDialog", frame = { x = 0, y = 0, w = 400, h = 200 } })
+    local wm = wm_mod.new(a, { saved = {
+        windows = {
+            ["1"] = { ws = "in", mine = false, app = "com.example.app", pos = 1 },
+        },
+        current = "in",
+    } })
+    wm:sync()
+    t.eq(wm:send(1, "re", true), true)
+    a.focus_ = 2
+    wm:act("toggle_float")
+    t.eq(wm.windows[2].floating, false)
+end)
+
 t.done("wm")

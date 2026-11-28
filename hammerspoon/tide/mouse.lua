@@ -104,7 +104,7 @@ function M.mfact_for(mode, opts, i, n, area, old, new)
             elseif left_moved then
                 return 2 * (cx - new.x) / W
             end
-        elseif new.x + new.w / 2 > cx then
+        elseif old.x + old.w / 2 > cx then
             -- A right-hand stack window: its inner edge is its left.
             if left_moved then
                 return 2 * (new.x - cx) / W

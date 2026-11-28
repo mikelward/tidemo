@@ -1238,7 +1238,7 @@ function M.watch(on_change, on_focus, on_moved, on_min, on_unmin, on_title)
     end)
     local function with_id(fn)
         return function(w)
-            if tides(w) then
+            if not w or tides(w) then
                 return
             end
             local ok, id = pcall(w.id, w)
@@ -1382,6 +1382,9 @@ function M.notifications(on_notice, log, bars)
     end
     attach()
     keep.apps = hs.application.watcher.new(function(_, event, app)
+        if not app then
+            return
+        end
         local ok, bundle = pcall(app.bundleID, app)
         if ok and bundle == NC and event == hs.application.watcher.launched then
             if keep.observer then
@@ -1686,18 +1689,20 @@ function M.mouse(is_super, h)
         end
         if kind == t.leftMouseDown or kind == t.rightMouseDown then
             h.clicked(target(p.x, p.y))
-            if not is_super(e:getFlags()) then
+            if drag or not is_super(e:getFlags()) then
                 return false
             end
             drag = h.grab(kind == t.leftMouseDown and "move" or "resize", p.x, p.y)
             return drag ~= nil
         elseif kind == t.leftMouseDragged or kind == t.rightMouseDragged then
-            if drag then
+            local want = kind == t.leftMouseDragged and "move" or "resize"
+            if drag and drag.kind == want then
                 h.update(drag, p.x, p.y)
                 return true
             end
         elseif kind == t.leftMouseUp or kind == t.rightMouseUp then
-            if drag then
+            local want = kind == t.leftMouseUp and "move" or "resize"
+            if drag and drag.kind == want then
                 local d = drag
                 drag = nil
                 h.drop(d, p.x, p.y)

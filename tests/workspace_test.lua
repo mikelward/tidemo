@@ -167,7 +167,7 @@ t.test("Super+Shift+PgDn moves the window to the next workspace and follows it",
     wm:act("move_ws", 1)
     t.eq(wm.current, "2")
     t.eq(wm.windows[2].ws, "2")
-    t.eq(a.wins[2].minimized, false)
+    t.eq(a.wins[2].minimized or false, false)
     t.eq(a.wins[1].minimized, true)
     t.eq(a.focus_, 2)
 end)
