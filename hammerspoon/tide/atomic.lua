@@ -25,6 +25,10 @@ function M.write(path, text, fs, mode)
         return nil, werr or cerr
     end
     if mode then
+        if not fs.chmod then
+            fs.remove(tmp)
+            return nil, "can't set file mode: chmod isn't available"
+        end
         local ok, merr = fs.chmod(tmp, mode)
         if not ok then
             fs.remove(tmp)

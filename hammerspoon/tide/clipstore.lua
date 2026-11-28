@@ -101,6 +101,10 @@ function M.new(dir, fs, encode, decode, crypt, now)
         for _, text in ipairs(history.items) do
             list[#list + 1] = { text = text, at = history.times[text] }
         end
+        local ok_enc, encoded = pcall(encode, list)
+        if not ok_enc or type(encoded) ~= "string" then
+            return done(nil, "couldn't encode the clipboard history as JSON: " .. tostring(encoded))
+        end
         local ok, werr = fs.mkdir(dir, "700")
         if ok then
             ok, werr = fs.chmod(dir, "700")
@@ -111,7 +115,7 @@ function M.new(dir, fs, encode, decode, crypt, now)
         -- Written beside it, then renamed over it, so a reader never sees
         -- half of it and a failure leaves the last one.
         local tmp = self.path .. ".tmp"
-        crypt.seal(encode(list), tmp, function(sealed, err)
+        crypt.seal(encoded, tmp, function(sealed, err)
             if sealed then
                 sealed, err = fs.chmod(tmp, "600")
             end
@@ -163,7 +167,7 @@ function M.new(dir, fs, encode, decode, crypt, now)
     -- keeps all of it, and calls `on_load(err)` once it's read; a file that
     -- couldn't be read is left alone until the history changes, so a fixed
     -- permission gets it all back. After that, or when the first read
-    -- dropped some, it writes the file when the cap trimmed the history.
+    -- dropped some, it writes the file when the cap or age trimmed the history.
     -- `done(ok, err)` hears of any save.
     function self.configure(history, s, on_load, done)
         local before = #history.items
@@ -190,6 +194,7 @@ function M.new(dir, fs, encode, decode, crypt, now)
             end)
             return
         end
+        self.expire(history)
         if #history.items < before and not self.unreadable then
             self.save(history, done)
         end
