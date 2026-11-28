@@ -244,7 +244,7 @@ function M.edit(dir, read, decode, encode, write, fn)
     end
     local parts = {}
     for i, r in ipairs(new) do
-        if type(r) ~= "table" or app_problem(r.app) then
+        if type(r) ~= "table" or app_problem(r.app) or (r.title ~= nil and type(r.title) ~= "string") then
             return nil, string.format("%s[%d] can't be written back; fix the file by hand", M.KEY, i)
         end
         parts[i] = encode_rule(r)

@@ -378,4 +378,13 @@ t.test("a bad pattern that gets past the checks doesn't stop windows being decid
     t.eq(wm.windows[3].floating, true, "the rules after it still apply")
 end)
 
+t.test("floating.edit refuses a rule with a non-string title cleanly", function()
+    local json = require("json")
+    local files = { ["/c/" .. floating.LOCAL_FILE] = '{"rules":[{"app":"com.a","title":true}]}' }
+    local ok, err = floating.edit("/c", function(p) return files[p] end, json.decode, json.encode,
+        function() return true end, function(list) return list end)
+    t.eq(ok, nil)
+    t.eq(type(err), "string")
+end)
+
 t.done("floating")

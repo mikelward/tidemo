@@ -89,4 +89,15 @@ t.test("a mode that can't be set leaves the old file, and says why", function()
     t.eq(d.files, { ["/c/w"] = "old" })
 end)
 
+t.test("with a mode and no chmod, the write fails cleanly and removes the temporary file", function()
+    local d = disk()
+    d.chmod = nil
+    d.files["/c/w"] = "old"
+    local ok, err = atomic.write("/c/w", "new", d, "600")
+    t.eq(ok, nil)
+    t.eq(type(err), "string")
+    t.eq(d.files, { ["/c/w"] = "old" })
+    t.eq(d.removed, { "/c/w.tmp" })
+end)
+
 t.done("atomic")

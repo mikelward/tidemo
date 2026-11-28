@@ -391,4 +391,51 @@ t.test("restoring keeps what was saved while the history is off", function()
     t.eq(h.items, { "kept from before" })
 end)
 
+t.test("lowering max_age_days expires old entries and trims the file at once", function()
+    local d = disk()
+    local c, now = clock()
+    local h = picker.history()
+    local st = store(d, nil, now)
+    st.configure(h, { history = true, max_items = 100, max_age_days = 7 }, function() end)
+    picker.add(h, "old", now())
+    st.changed(h)
+    c.t = c.t + 2 * DAY
+    picker.add(h, "new", now())
+    st.changed(h)
+    st.configure(h, { history = true, max_items = 100, max_age_days = 1 }, function() end)
+    t.eq(h.items, { "new" })
+    t.eq(saved(d, now), { "new" })
+end)
+
+t.test("an encode error reports failure without wedging later saves", function()
+    local d = disk()
+    local c = crypt({}, d)
+    local fail_once = true
+    local st = clipstore.new("/c/tide", d, function(list)
+        if fail_once then
+            fail_once = false
+            return nil
+        end
+        return json.encode(list)
+    end, json.decode, c, function()
+        return 1000000
+    end)
+    local h = picker.history()
+    start(st, h)
+    picker.add(h, "first")
+    local ok1, err1
+    st.changed(h, function(ok, err)
+        ok1, err1 = ok, err
+    end)
+    t.eq(ok1, nil)
+    t.eq(type(err1), "string")
+    picker.add(h, "second")
+    local ok2
+    st.changed(h, function(ok)
+        ok2 = ok
+    end)
+    t.eq(ok2, true)
+    t.eq(saved(d), { "second", "first" })
+end)
+
 t.done("clipstore")
