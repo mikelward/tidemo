@@ -70,8 +70,9 @@ const sandbox = {
     },
     activeElement: null,
     querySelector: (sel) => {
-      const m = sel.match(/^\[([\w-]+)="([^"]*)"\]$/);
-      return m ? find(m[1], m[2]) : null;
+      const m = sel.match(/^\[([\w-]+)="((?:\\.|[^"\\])*)"\]$/);
+      if (!m) throw new SyntaxError(`Invalid selector: ${sel}`);
+      return find(m[1], m[2].replace(/\\(.)/g, "$1"));
     },
   },
   Intl,
@@ -582,6 +583,12 @@ assert.strictEqual(clip("clipboard-clear").disabled, true);
   sandbox.tide.update({ clockFiles: [], notificationFiles: { local: '{"dndFrom": "noon"}' } });
   assert.match(ids["dnd-error"].textContent, /notifications\.local\.json/);
   sandbox.tide.update({ clockFiles: [], notificationFiles: {} });
+  assert.strictEqual(ids["dnd-error"].textContent, "");
+  // Focus on a control whose data-key contains quotes and backslashes survives a redraw.
+  const quoted = { getAttribute: (k) => (k === "data-key" ? 'grid-wallpaperLight-/tmp/my "wall"\\1.png' : null) };
+  sandbox.document.activeElement = quoted;
+  sandbox.tide.update({ clockFiles: [], notificationFiles: {} });
+  sandbox.document.activeElement = null;
 }
 
 // Idle, as tide's page: tide's timeline Off with nothing set; On writes

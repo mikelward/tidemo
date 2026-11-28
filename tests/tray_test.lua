@@ -207,4 +207,51 @@ t.test("the Windows tab marks the windows you minimized", function()
     t.eq(launcher.subtitle(by[2]), "Mail · in")
 end)
 
+t.test("the tray redraws with new colors when Light or Dark mode flips", function()
+    local was = _G.hs
+    local style, drawn, theme_cb = nil, 0, nil
+    _G.hs = {
+        host = { interfaceStyle = function() return style end },
+        json = { encode = require("json").encode },
+        image = { imageFromAppBundle = function() return nil end },
+        drawing = { windowLevels = { floating = 3 } },
+        canvas = {
+            windowBehaviors = { canJoinAllSpaces = 1, stationary = 16 },
+            windowLevels = { floating = 3 },
+            new = function()
+                local c = {}
+                function c:level() end
+                function c:behavior() end
+                function c:clickActivating() end
+                function c:canvasMouseEvents() end
+                function c:mouseCallback() end
+                function c:frame() end
+                function c:replaceElements() drawn = drawn + 1 end
+                function c:show() end
+                function c:delete() end
+                return c
+            end,
+        },
+        distributednotifications = {
+            new = function(fn)
+                theme_cb = fn
+                return { start = function() end, stop = function() end }
+            end,
+        },
+    }
+    local a, wm = setup(2)
+    focus(wm, 2)
+    wm:act("minimize")
+    settle(a, wm)
+    package.loaded["tide.tray_hs"] = nil
+    local th = require("tide.tray_hs").new({ wm = wm, adapter = a })
+    th.update()
+    t.eq(drawn, 1)
+    style = "Dark"
+    t.eq(type(theme_cb), "function", "watches AppleInterfaceThemeChangedNotification")
+    theme_cb()
+    _G.hs = was
+    t.eq(drawn, 2, "redrawn after switching to Dark mode")
+end)
+
 t.done("tray")

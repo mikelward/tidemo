@@ -1090,7 +1090,12 @@ function M.new(tide)
                 if tide.keys_hs then
                     tide.keys_hs.stop()
                 end
+                if tide.wallpaper then
+                    tide.wallpaper.gallery_closed()
+                end
                 tide.wm:own_window("settings", nil)
+                bt.watch(false)
+                np.watch(false)
                 view:delete()
                 view = nil
             end
@@ -1192,6 +1197,9 @@ function M.new(tide)
                 -- A recording left running gives the keys back.
                 if tide.keys_hs then
                     tide.keys_hs.stop()
+                end
+                if tide.wallpaper then
+                    tide.wallpaper.gallery_closed()
                 end
                 tide.wm:own_window("settings", nil)
                 view = nil

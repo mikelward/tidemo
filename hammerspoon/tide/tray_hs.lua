@@ -160,9 +160,10 @@ function M.new(tide)
             return bar.hidden(wm, uuid)
         end)
         wm.overlays = tray.frames(trays)
+        local dark = hs.host.interfaceStyle() == "Dark"
         for uuid, st in pairs(trays) do
             st.uuid = uuid
-            local key = hs.json.encode({ st.frame, st.items })
+            local key = hs.json.encode({ st.frame, st.items, dark })
             if key ~= self.keys[uuid] then
                 self.keys[uuid] = key
                 draw(uuid, st)
@@ -179,6 +180,13 @@ function M.new(tide)
             end
         end
     end
+
+    -- The Mac turning light or dark: redraw the tray in the new colors.
+    -- Kept, as Hammerspoon stops one that's collected.
+    self.theme_watch = hs.distributednotifications.new(function()
+        self.update()
+    end, "AppleInterfaceThemeChangedNotification")
+    self.theme_watch:start()
 
     -- The trays' frames, for the smoke test.
     function self.frames()

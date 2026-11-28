@@ -146,6 +146,10 @@ function M.new(tide)
     self.theme_watch:start()
 
     function self.stop()
+        if pending then
+            pending.stop()
+            pending = nil
+        end
         self.apps:stop()
         self.theme_watch:stop()
         for uuid in pairs(self.canvases) do

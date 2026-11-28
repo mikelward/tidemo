@@ -295,12 +295,15 @@ let soundDrawn = "";
 // The side whose slider is held: an update mustn't move it under you.
 let soundDragging = null;
 
+// Escapes a value for a double-quoted CSS attribute selector.
+const escAttr = (s) => String(s).replace(/\\/g, "\\\\").replace(/"/g, '\\"');
+
 // Draws again with `draw()`, keeping the keyboard on the control it was
 // on, by its data-key, so arrow keys go on stepping a slider.
 function keepingFocus(draw) {
   const key = document.activeElement?.getAttribute?.("data-key");
   draw();
-  if (key) document.querySelector?.(`[data-key="${key}"]`)?.focus?.();
+  if (key) document.querySelector?.(`[data-key="${escAttr(key)}"]`)?.focus?.();
 }
 
 function renderVolume(kind, s) {
@@ -506,7 +509,7 @@ function renderDnd() {
   const own = notificationText("local");
   const { settings: s, errors } = loadNotificationSettings(shared, own);
   const bad = errors.length > 0;
-  if (bad) document.getElementById("dnd-error").textContent = `${errors.join("; ")}. Fix the file to change these here.`;
+  document.getElementById("dnd-error").textContent = bad ? `${errors.join("; ")}. Fix the file to change these here.` : "";
   const set = (key, value) => writeNotifications(withNotification(shared, own, key, value));
   keepingFocus(() => {
     const row = document.getElementById("dnd-scheduled");
@@ -800,7 +803,7 @@ function setWallpaper(key, value) {
 let colorsOpen = "";
 let colorsTyped = null;
 
-const focusKey = (key) => document.querySelector?.(`[data-key="${key}"]`)?.focus?.();
+const focusKey = (key) => document.querySelector?.(`[data-key="${escAttr(key)}"]`)?.focus?.();
 
 function openColors(key) {
   if (gridOpen) {

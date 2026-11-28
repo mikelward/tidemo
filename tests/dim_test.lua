@@ -149,4 +149,55 @@ t.test("corners are rounder from macOS 26", function()
     t.eq(dim.radius(15, true), 10, "before macOS 26, every window alike")
 end)
 
+t.test("dim_hs.stop cancels a pending redraw so no canvas is created after stop", function()
+    local was = _G.hs
+    local created, timer = 0, nil
+    _G.hs = {
+        host = {
+            operatingSystemVersion = function() return { major = 15 } end,
+            interfaceStyle = function() return nil end,
+        },
+        window = { setShadows = function() end },
+        json = { decode = function() return {} end },
+        inspect = function() return "x" end,
+        canvas = {
+            windowBehaviors = { canJoinAllSpaces = 1, stationary = 16 },
+            new = function()
+                created = created + 1
+                return { level = function() end, behavior = function() end, frame = function() end,
+                    replaceElements = function() end, show = function() end, delete = function() end }
+            end,
+        },
+        application = { watcher = { new = function() return { start = function() end, stop = function() end } end } },
+        distributednotifications = { new = function() return { start = function() end, stop = function() end } end },
+    }
+    package.loaded["tide.dim_hs"] = nil
+    local dim_hs = require("tide.dim_hs")
+    local d = dim_hs.new({
+        clock_dir = "/tmp",
+        adapter = {
+            read = function() return nil end,
+            log = function() end,
+            after = function(_, fn)
+                timer = { fn = fn, stopped = false }
+                timer.stop = function() timer.stopped = true end
+                return timer
+            end,
+        },
+        wm = {
+            dim_scene = function() return { above = {} } end,
+            focus_scene = function() return nil end,
+            screens = function() return { { uuid = "A", full = { x = 0, y = 0, w = 100, h = 100 } } } end,
+        },
+    })
+    d.update()
+    d.stop()
+    if timer and not timer.stopped then
+        timer.fn()
+    end
+    _G.hs = was
+    t.eq(timer.stopped, true, "pending redraw timer stopped")
+    t.eq(created, 0, "no canvas created after stop")
+end)
+
 t.done("dim")

@@ -128,16 +128,20 @@ function M.new(tide)
                 fill_loading = false
                 refresh()
             end
-            rbw(fill.LIST, function(lcode, err, out)
+            if not rbw(fill.LIST, function(lcode, err, out)
                 if lcode ~= 0 and mine == listing then
                     -- An rbw before 1.15, without the type field.
                     if not rbw(fill.LIST_UNTYPED, listed) then
                         fill_loading = false
+                        refresh()
                     end
                     return
                 end
                 listed(lcode, err, out)
-            end)
+            end) then
+                fill_loading = false
+                refresh()
+            end
         end)
         if not started then
             fill_loading = false
@@ -230,6 +234,9 @@ function M.new(tide)
             end
         end
     end)
+    -- hs.chooser honors a row's `valid = false` only with an invalid
+    -- callback; without one, Return on a placeholder row closes the picker.
+    chooser:invalidCallback(function() end)
     chooser:queryChangedCallback(function(query)
         chooser:choices(choices(query))
     end)

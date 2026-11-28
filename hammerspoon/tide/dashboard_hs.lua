@@ -134,6 +134,7 @@ function M.new(tide)
             if action == "focusChange" and focused == false then
                 close(false)
             elseif action == "closing" then
+                away.stop()
                 view = nil
                 tide.wm:hold("dashboard", false)
                 tide.wm:own_window("dashboard", nil)

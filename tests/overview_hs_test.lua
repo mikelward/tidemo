@@ -340,4 +340,13 @@ t.test("clicking another window closes it", function()
     t.eq(s.wm.holding_keyboard, false)
 end)
 
+t.test("an external window close stops the click-away tap", function()
+    local s = stub()
+    local v = open(s, "all")
+    t.eq(s.click ~= nil, true, "click-away tap started")
+    v.window("closing", v)
+    t.eq(s.wm.holding_keyboard, false)
+    t.eq(s.click, nil, "click-away tap stopped on external close")
+end)
+
 t.done("overview_hs")

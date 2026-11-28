@@ -320,5 +320,55 @@ t.test("a notch that can't be read is guessed, and said once", function()
     t.eq(w.strip.failed.notch, "no JXA")
 end)
 
+t.test("moving a display vertically re-reads the notch areas", function()
+    world()
+    local js_calls = 0
+    local notchbar_hs = require("tide.notchbar_hs")
+    local screens = {
+        { uuid = "A", full = { x = 0, y = 0, w = 1920, h = 1080 }, area = { x = 0, y = 24, w = 1920, h = 1056 }, menu_bar = true },
+    }
+    local strip = notchbar_hs.new({
+        adapter = {
+            log = function() end,
+            screens = function() return screens end,
+            javascript = function()
+                js_calls = js_calls + 1
+                return true, "[]"
+            end,
+            decode = function() return {} end,
+            own_front = function() return false end,
+        },
+        wm = {
+            windows = {},
+            a = { focused = function() return nil end, state = function() return nil end, screens = function() return screens end },
+            bar_state = function() return { { name = "in", here = true } } end,
+            act = function() end,
+        },
+    }, function() end)
+    strip.update()
+    t.eq(js_calls, 1)
+    screens[1].full.y = 1080
+    screens[1].area.y = 1104
+    strip.update()
+    t.eq(js_calls, 2, "re-reads NSScreen areas when y changes")
+    strip.stop()
+end)
+
+t.test("switching onto or off an urgent workspace redraws its pill", function()
+    local w = world()
+    w.workspaces = {
+        { name = "in", here = true },
+        { name = "web", urgent = true },
+    }
+    w.strip.update()
+    t.eq(w.canvases[1].drawn, 1)
+    w.workspaces = {
+        { name = "in", occupied = true },
+        { name = "web", here = true, urgent = true },
+    }
+    w.strip.update()
+    t.eq(w.canvases[1].drawn, 2, "redraws pill when here changes on an urgent workspace")
+end)
+
 _G.hs = was
 t.done("notchbar_hs")
