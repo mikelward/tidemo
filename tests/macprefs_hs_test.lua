@@ -234,4 +234,54 @@ t.test("a delete that fails, not for want of the key, is said and tried again", 
     t.eq(macprefs_hs.absent("Domain (com.example) not found.\nDefaults have not been changed."), true)
 end)
 
+t.test("an older read_live batch finishing late does not overwrite newer values", function()
+    local queued = {}
+    local live_val = "0"
+    local prefs = macprefs_hs.new({
+        dir = "/c",
+        home = "/Users/someone",
+        read = function() return nil end,
+        decode = json.decode,
+        encode = json.encode,
+        write = function() return true end,
+        run = function(_, args, done)
+            local key = args[#args]
+            local snap = live_val
+            queued[#queued + 1] = function()
+                if key == "ShowPathbar" then
+                    done(0, "", snap .. "\n")
+                else
+                    done(1, "does not exist", "")
+                end
+            end
+            return true
+        end,
+        get = function() return nil end,
+        set = function() end,
+        notify = function() end,
+        log = function() end,
+        changed = function() end,
+    })
+    prefs.read_live()
+    local first_end = #queued
+    live_val = "1"
+    prefs.read_live()
+    -- Finish the newer batch first, then the older batch.
+    for i = first_end + 1, #queued do
+        queued[i]()
+    end
+    for i = 1, first_end do
+        queued[i]()
+    end
+    local path_bar
+    for _, g in ipairs(prefs.state().groups) do
+        for _, r in ipairs(g.rows) do
+            if r.name == "finder.showPathBar" then
+                path_bar = r
+            end
+        end
+    end
+    t.eq(path_bar.value, true, "newer read_live value kept")
+end)
+
 t.done("macprefs_hs")

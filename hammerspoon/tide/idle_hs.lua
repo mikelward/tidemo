@@ -29,6 +29,12 @@ function M.new(tide)
     local said
     local awake = { on = false }
     local holding = false
+    if hs.caffeinate.get then
+        local ok, cur = pcall(hs.caffeinate.get, "systemIdle")
+        if ok and cur == true then
+            holding = true
+        end
+    end
     local said_awake
 
     local function undim()

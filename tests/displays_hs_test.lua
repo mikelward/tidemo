@@ -193,4 +193,36 @@ t.test("without the tool, no brightness for it", function()
     t.eq(lg(s.d.state()).brightness, nil)
 end)
 
+t.test("repeated DDC read failures are logged once, not every read", function()
+    local s = stub(true)
+    local orig_run = s.d
+    _ = orig_run
+    -- Rebuild with a failing luminance read.
+    local logged = {}
+    local tide = {
+        adapter = {
+            log = function(line)
+                logged[#logged + 1] = line
+            end,
+            exists = function(p)
+                return p == "/opt/homebrew/bin/m1ddc"
+            end,
+            run = function(_, args, done)
+                local line = table.concat(args, " ")
+                if line == "display list" then
+                    done(0, "", "[1] LG HDR 4K (0A1B-22CD)\n")
+                else
+                    done(1, "no DDC", "")
+                end
+                return true
+            end,
+        },
+    }
+    package.loaded["tide.displays_hs"] = nil
+    local d = require("tide.displays_hs").new(tide, function() end)
+    d.read_ddc()
+    d.read_ddc()
+    t.eq(#logged, 1, "same DDC read error logged once across reads")
+end)
+
 t.done("displays_hs")

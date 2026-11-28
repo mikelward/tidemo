@@ -188,7 +188,10 @@ function M.new(d)
     end
 
     -- What macOS has for each setting, read afresh, for the page.
+    local live_gen = 0
     function self.read_live()
+        live_gen = live_gen + 1
+        local gen = live_gen
         local read = {}
         for _, s in ipairs(macprefs.SETTINGS) do
             if not s.own then
@@ -199,7 +202,7 @@ function M.new(d)
         local fresh = {}
         local function one_done()
             left = left - 1
-            if left == 0 then
+            if left == 0 and gen == live_gen then
                 live = fresh
                 d.changed()
             end

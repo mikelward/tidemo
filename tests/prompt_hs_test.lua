@@ -254,6 +254,7 @@ t.test("opening the prompt isn't typing: the default follows the title, selected
     a.wins[1].title = "Other"
     s.tick()
     t.eq(s.field().text, "x", "once typed, the title is no longer followed")
+    t.eq(s.timers[#s.timers].stopped, true, "title poll timer stops once typed")
 end)
 
 t.test("Home stops the default following the title", function()

@@ -81,6 +81,9 @@ function M.services(holder)
         store = hs.network.configuration.open()
         holder.net_store = store
     end
+    if not store then
+        return {}
+    end
     local up = {}
     for key, v in pairs(store:contents("State:/Network/Service/[^/]+/IPv[46]", true) or {}) do
         local id = key:match("^State:/Network/Service/([^/]+)/")
@@ -700,7 +703,7 @@ function M.new(tide)
     end
 
     local function create(uuid, frame)
-        local v = { uuid = uuid, frame = frame }
+        local v = { uuid = uuid, frame = frame, wanted = frame }
         -- Each view keeps its own handler, and both stay referenced here.
         v.content = hs.webview.usercontent.new("tide")
         v.content:setCallback(function(msg)
@@ -761,6 +764,9 @@ function M.new(tide)
         local floor
         if got and got.y + got.h > frame.y + frame.h + 0.5 then
             floor = got.y + got.h
+            v.frame = { x = got.x, y = got.y, w = got.w, h = got.h }
+        elseif got then
+            v.frame = frame
         end
         if floor ~= tide.wm.bar_floor[uuid] then
             tide.wm.bar_floor[uuid] = floor
@@ -788,9 +794,10 @@ function M.new(tide)
             if v.level ~= level then
                 v.level = level
                 v.view:level(hs.drawing.windowLevels[level])
-                v.frame = nil
+                v.wanted = nil
             end
-            if not v.frame or not same(v.frame, frame) then
+            if not v.wanted or not same(v.wanted, frame) then
+                v.wanted = frame
                 v.frame = frame
                 v.view:frame(frame)
             end

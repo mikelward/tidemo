@@ -100,4 +100,38 @@ t.test("a switch macOS refuses is logged", function()
     t.eq(s.logged, { "settings: macOS didn't turn Wi-Fi off" })
 end)
 
+t.test("a nil network configuration store does not break state reads", function()
+    local s = stub(true)
+    _G.hs.network.configuration.open = function()
+        return nil
+    end
+    t.eq(s.np.state().network, { wifi = { on = true, line = "Joined to Home" }, online = "Online over Wi-Fi" })
+end)
+
+t.test("watch(false) called from changed() does not schedule another poll", function()
+    local s = stub(true)
+    package.loaded["tide.netpower_hs"] = nil
+    local np
+    local tide = {
+        adapter = {
+            log = function() end,
+            after = function(seconds, fn)
+                local timer = { seconds = seconds, fn = fn }
+                function timer.stop()
+                    timer.stopped = true
+                end
+                s.timers[#s.timers + 1] = timer
+                return timer
+            end,
+        },
+    }
+    np = require("tide.netpower_hs").new(tide, function()
+        np.watch(false)
+    end)
+    np.watch(true)
+    t.eq(#s.timers, 1)
+    s.timers[1].fn()
+    t.eq(#s.timers, 1, "no timer scheduled after watch(false)")
+end)
+
 t.done("netpower_hs")

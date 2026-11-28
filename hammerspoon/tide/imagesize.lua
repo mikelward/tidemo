@@ -113,11 +113,15 @@ local function heif_meta_box(f)
             return nil
         end
         first = false
+        local header_len = body_at - at
+        if size ~= 0 and size < header_len then
+            return nil
+        end
         if kind == "meta" then
-            local length = (size == 0 and M.MAX_READ) or math.min(size - (body_at - at), M.MAX_READ)
+            local length = (size == 0 and M.MAX_READ) or math.min(size - header_len, M.MAX_READ)
             return f:read(length)
         end
-        if size < 8 then
+        if size == 0 then
             return nil
         end
         at = at + size

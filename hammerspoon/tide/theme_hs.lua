@@ -105,6 +105,7 @@ function M.new(tide)
             a.log("appearance: System Events couldn't set " .. (want and "dark" or "light") .. ": "
                 .. (type(err) == "table" and tostring(err.OSAScriptErrorMessageKey or hs.inspect(err)) or tostring(err)))
         end
+        return ok
     end
 
     local function shown()
@@ -152,12 +153,16 @@ function M.new(tide)
     -- The settings window's Light now or Dark now.
     function self.flip()
         local want = not dark()
+        local prev_held = held
         local p = work_out()
         if p and p.chosen then
             held = theme.hold(p, want)
             keep()
         end
-        set(want)
+        if not set(want) and p and p.chosen then
+            held = prev_held
+            keep()
+        end
         plan = work_out()
         shown()
     end
