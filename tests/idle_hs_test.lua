@@ -238,4 +238,17 @@ t.test("reloading with awake off releases a systemIdle assertion left from befor
     t.eq(idler.holding(), false)
 end)
 
+t.test("a failing hs.caffeinate.get logs the error and still syncs systemIdle", function()
+    local s = stub({})
+    _G.hs.caffeinate.get = function()
+        error("caffeinate unavailable")
+    end
+    package.loaded["tide.idle_hs"] = nil
+    local idler = require("tide.idle_hs").new(s.tide)
+    t.eq(#s.logged, 1, "read error logged")
+    t.eq(s.logged[1]:find("couldn't read systemIdle assertion", 1, true) ~= nil, true, s.logged[1])
+    t.eq(s.set, { "systemIdle false" }, "unknown assertion state explicitly cleared")
+    t.eq(idler.holding(), false)
+end)
+
 t.done("idle_hs")

@@ -31,7 +31,10 @@ function M.new(tide)
     local holding = false
     if hs.caffeinate.get then
         local ok, cur = pcall(hs.caffeinate.get, "systemIdle")
-        if ok and cur == true then
+        if not ok then
+            a.log("idle: couldn't read systemIdle assertion: " .. tostring(cur))
+            holding = nil
+        elseif cur == true then
             holding = true
         end
     end
@@ -175,7 +178,7 @@ function M.new(tide)
 
     -- Whether tide holds the Mac awake now, for the tests.
     function self.holding()
-        return holding
+        return holding == true
     end
 
     -- Whether tide's timeline runs, for the page.
