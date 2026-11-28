@@ -296,4 +296,15 @@ t.test("a message from the page that fails closes the launcher, and says why", f
     t.eq(s.logged:match("^dashboard launcher: handling .*no caffeinate") ~= nil, true, s.logged)
 end)
 
+t.test("pressing the active scope hotkey before the webview finishes loading closes it", function()
+    local s = stub()
+    local page = launcher_with(s)
+    page.show("launch")
+    t.eq(page.is_open(), true)
+    -- Still loading (navigation callback not fired yet): pressing launch again closes it.
+    page.show("launch")
+    t.eq(page.is_open(), false, "closed while still loading")
+    t.eq(s.views[1].shown, false)
+end)
+
 t.done("launcherpage_hs")

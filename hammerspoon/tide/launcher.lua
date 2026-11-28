@@ -290,14 +290,22 @@ function M.tab_script(b)
         set out to ""
         tell application "%s"
             repeat with w from 1 to count windows
-                set n to name of window w
-                set i to id of window w
-                set a to %s
-                repeat with t from 1 to count tabs of window w
-                    set f to 0
-                    if t is a then set f to 1
-                    set out to out & w & tab & t & tab & f & tab & i & tab & n & tab & (URL of tab t of window w) & tab & (%s of tab t of window w) & linefeed
-                end repeat
+                try
+                    set n to name of window w
+                    set i to id of window w
+                    set a to %s
+                    repeat with t from 1 to count tabs of window w
+                        try
+                            set u to (URL of tab t of window w)
+                            if u is missing value then set u to ""
+                            set nm to (%s of tab t of window w)
+                            if nm is missing value then set nm to ""
+                            set f to 0
+                            if t is a then set f to 1
+                            set out to out & w & tab & t & tab & f & tab & i & tab & n & tab & u & tab & nm & linefeed
+                        end try
+                    end repeat
+                end try
             end repeat
         end tell
         return out]]):format(b.name, front, title)

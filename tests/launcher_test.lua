@@ -331,6 +331,8 @@ t.test("Safari's tabs are its current tab and its tabs' names", function()
     t.eq(script:find('tell application "Safari"', 1, true) ~= nil, true)
     t.eq(script:find("index of current tab of window w", 1, true) ~= nil, true)
     t.eq(script:find("(name of tab t of window w)", 1, true) ~= nil, true)
+    t.eq(script:find("missing value", 1, true) ~= nil, true, "guards Start Page missing value URL")
+    t.eq(script:find("try", 1, true) ~= nil, true, "skips non-tabbed windows without aborting")
 end)
 
 t.test("a chosen tab is brought forward in its window by id, in its browser's words", function()
