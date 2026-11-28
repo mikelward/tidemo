@@ -82,4 +82,18 @@ t.test("a file with no size it can read has none, and says why", function()
     t.eq(type(why), "string")
 end)
 
+t.test("a malformed HEIC meta box smaller than its header does not throw", function()
+    local path = file(box("ftyp", "heic") .. be32(4) .. "meta")
+    local ok, w = pcall(imagesize.read, path)
+    os.remove(path)
+    t.eq(ok, true, "small 32-bit meta box should not throw: " .. tostring(w))
+    t.eq(w, nil)
+
+    local path64 = file(box("ftyp", "heic") .. be32(1) .. "meta" .. be32(0) .. be32(10))
+    local ok64, w64 = pcall(imagesize.read, path64)
+    os.remove(path64)
+    t.eq(ok64, true, "small 64-bit meta box should not throw: " .. tostring(w64))
+    t.eq(w64, nil)
+end)
+
 t.done("imagesize")

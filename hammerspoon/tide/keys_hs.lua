@@ -224,7 +224,7 @@ function M.new(tide)
         for _, h in ipairs(tide.hotkeys or {}) do
             h:disable()
         end
-        tap = hs.eventtap.new({ hs.eventtap.event.types.keyDown }, function(event)
+        local ok, new_tap = pcall(hs.eventtap.new, { hs.eventtap.event.types.keyDown }, function(event)
             local key = hs.keycodes.map[event:getKeyCode()]
             local r = shortcuts.recorded(event:getFlags(), key, tide.karabiner)
             if r.wait then
@@ -233,8 +233,8 @@ function M.new(tide)
             local recording = self.recording
             self.stop()
             if r.keys then
-                local ok, why = self.give(recording, r.keys, false)
-                if not ok then
+                local ok_give, why = self.give(recording, r.keys, false)
+                if not ok_give then
                     a.log("shortcuts: " .. tostring(why))
                 end
             elseif r.error then
@@ -244,7 +244,18 @@ function M.new(tide)
             -- The key went to the recording, not the app.
             return true
         end)
-        tap:start()
+        if not ok or not new_tap then
+            a.log("shortcuts: failed to start key recording" .. (ok and "" or (": " .. tostring(new_tap))))
+            self.stop()
+            return
+        end
+        tap = new_tap
+        local started, start_err = pcall(tap.start, tap)
+        if not started then
+            a.log("shortcuts: failed to start key recording: " .. tostring(start_err))
+            self.stop()
+            return
+        end
         timer = hs.timer.doAfter(M.RECORD_SECONDS, self.stop)
         refresh()
     end

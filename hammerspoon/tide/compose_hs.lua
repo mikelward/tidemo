@@ -27,11 +27,15 @@ function M.new(hs, log)
     f:close()
 
     local t = hs.eventtap.event.types
-    local tap
+    local tap, pending
     local function stop()
         c:cancel()
         if tap then
             tap:stop()
+        end
+        if pending then
+            pending:stop()
+            pending = nil
         end
     end
     tap = hs.eventtap.new({ t.keyDown, t.leftMouseDown, t.rightMouseDown, t.otherMouseDown }, function(e)
@@ -61,8 +65,12 @@ function M.new(hs, log)
         end
         if status == "done" then
             -- Typed once this key's event is done with, so the two can't
-            -- cross.
-            hs.timer.doAfter(0, function()
+            -- cross. Kept on `pending` so Lua doesn't collect it first.
+            if pending then
+                pending:stop()
+            end
+            pending = hs.timer.doAfter(0, function()
+                pending = nil
                 hs.eventtap.keyStrokes(out)
             end)
         end
@@ -73,10 +81,15 @@ function M.new(hs, log)
         c:start()
         tap:start()
     end)
+    if not hotkey then
+        log("compose: couldn't bind F18 for Compose")
+    end
     return {
         stop = function()
             stop()
-            hotkey:delete()
+            if hotkey then
+                hotkey:delete()
+            end
         end,
     }
 end

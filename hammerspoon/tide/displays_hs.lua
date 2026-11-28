@@ -131,7 +131,7 @@ function M.new(tide, changed)
         end
         sequence(tool, { ddc.list_args(tool) }, function(r)
             local list = tool.name == "m1ddc" and ddc.parse_m1ddc_list(r[1].out) or ddc.parse_ddcctl_list(r[1].out)
-            local found, i = {}, 0
+            local found, i, had_error = {}, 0, false
             local function next_screen()
                 i = i + 1
                 local s = externals[i]
@@ -139,7 +139,12 @@ function M.new(tide, changed)
                     if began == generation then
                         over = found
                     end
-                    return finish(nil)
+                    if not had_error then
+                        say(nil)
+                    end
+                    changed()
+                    done()
+                    return
                 end
                 -- With more than one display to match, the tool's lone one
                 -- is this only if it says so, not by default.
@@ -156,6 +161,7 @@ function M.new(tide, changed)
                     if l then
                         found[s.uuid] = { id = id, cur = l.cur, max = l.max }
                     else
+                        had_error = true
                         say(why)
                     end
                     next_screen()

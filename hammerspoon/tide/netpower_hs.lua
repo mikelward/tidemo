@@ -51,15 +51,20 @@ function M.new(tide, changed)
     }
 
     -- Read every few seconds while `open`, from now; stop when it isn't.
+    local watching = false
     function self.watch(open)
+        watching = open
         if timer then
             timer.stop()
             timer = nil
         end
         if open then
             local function tick()
+                timer = nil
                 changed()
-                timer = a.after(M.EVERY, tick)
+                if watching then
+                    timer = a.after(M.EVERY, tick)
+                end
             end
             timer = a.after(M.EVERY, tick)
         end

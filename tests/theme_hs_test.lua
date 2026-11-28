@@ -166,4 +166,16 @@ t.test("a switch by hand that new settings drop is forgotten for a reload too", 
     t.eq(s.kept["tide.theme.held"], nil)
 end)
 
+t.test("a failed flip does not keep or persist a bogus hold", function()
+    local s = stub({ shared = '{"mode": "light"}' })
+    _G.hs.osascript.applescript = function(script)
+        s.scripts[#s.scripts + 1] = script
+        return false, nil, { OSAScriptErrorMessageKey = "Not authorized" }
+    end
+    s.theme.flip()
+    t.eq(s.kept["tide.theme.held"], nil, "no hold persisted on failure")
+    t.eq(s.theme.state().dark, false, "appearance stayed light")
+    t.eq(#s.logged, 1, "failure logged")
+end)
+
 t.done("theme_hs")

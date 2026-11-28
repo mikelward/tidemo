@@ -227,4 +227,15 @@ t.test("a file that's wrong is logged and leaves it off", function()
     t.eq(s.logged, { "idle: awake.local.json: pluggedIn must be true or false" })
 end)
 
+t.test("reloading with awake off releases a systemIdle assertion left from before reload", function()
+    local s = stub({})
+    _G.hs.caffeinate.get = function(kind)
+        return kind == "systemIdle"
+    end
+    package.loaded["tide.idle_hs"] = nil
+    local idler = require("tide.idle_hs").new(s.tide)
+    t.eq(s.set, { "systemIdle false" }, "pre-existing systemIdle released")
+    t.eq(idler.holding(), false)
+end)
+
 t.done("idle_hs")

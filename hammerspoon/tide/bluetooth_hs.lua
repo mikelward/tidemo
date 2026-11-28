@@ -124,9 +124,12 @@ function M.new(tide, changed)
         watching = open
         if open then
             self.refresh()
-        elseif timer then
-            timer.stop()
-            timer = nil
+        else
+            again = false
+            if timer then
+                timer.stop()
+                timer = nil
+            end
         end
     end
 

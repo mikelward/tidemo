@@ -75,4 +75,61 @@ t.test("the compose setting is true or false", function()
     t.eq(tostring(err):find("compose must be true or false", 1, true) ~= nil, true)
 end)
 
+t.test("compose_hs retains its keyStrokes timer and handles a failed hotkey bind", function()
+    local compose_hs = require("tide.compose_hs")
+    local tap_cb, hk_cb, typed_out
+    local timer_collected = false
+    local timer_fn
+    local fake_hs = {
+        eventtap = {
+            event = { types = { keyDown = 1, leftMouseDown = 2, rightMouseDown = 3, otherMouseDown = 4 } },
+            new = function(_, fn)
+                tap_cb = fn
+                return { start = function() end, stop = function() end }
+            end,
+            keyStrokes = function(s)
+                typed_out = s
+            end,
+        },
+        keycodes = { map = {} },
+        timer = {
+            doAfter = function(_, fn)
+                timer_fn = fn
+                return setmetatable({ stop = function() end }, {
+                    __gc = function()
+                        timer_collected = true
+                    end,
+                })
+            end,
+        },
+        hotkey = {
+            bind = function(_, _, fn)
+                hk_cb = fn
+                return nil
+            end,
+        },
+    }
+    local ch = compose_hs.new(fake_hs, function() end)
+    hk_cb()
+    local function key(ch_str)
+        return {
+            getType = function() return 1 end,
+            getFlags = function() return {} end,
+            getKeyCode = function() return 0 end,
+            getCharacters = function() return ch_str end,
+        }
+    end
+    tap_cb(key("'"))
+    tap_cb(key("e"))
+    collectgarbage("collect")
+    collectgarbage("collect")
+    t.eq(timer_collected, false, "doAfter timer must stay retained until it fires")
+    if timer_fn then
+        timer_fn()
+    end
+    t.eq(typed_out, "é")
+    local ok, err = pcall(ch.stop)
+    t.eq(ok, true, "stop() must not throw when hotkey bind returned nil: " .. tostring(err))
+end)
+
 t.done("compose")

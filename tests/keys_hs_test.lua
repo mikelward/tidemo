@@ -188,4 +188,20 @@ t.test("a row says the app its key opens without scripts' helper", function()
     t.eq(does, "Messages")
 end)
 
+t.test("a failed eventtap during record re-enables hotkeys", function()
+    local tide = fake_tide()
+    tide.rebind()
+    local k = keys_hs.new(tide)
+    local saved_new = _G.hs.eventtap.new
+    _G.hs.eventtap.new = function()
+        return nil
+    end
+    local ok, err = pcall(k.record, "terminal")
+    _G.hs.eventtap.new = saved_new
+    t.eq(ok, true, "record should not throw: " .. tostring(err))
+    t.eq(k.recording, "", "recording cleared")
+    t.eq(tide.hotkeys[1].enabled, true, "hotkey 1 re-enabled")
+    t.eq(tide.hotkeys[2].enabled, true, "hotkey 2 re-enabled")
+end)
+
 t.done("keys_hs_test")

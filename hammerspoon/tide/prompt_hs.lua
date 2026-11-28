@@ -130,6 +130,8 @@ function M.new(tide)
             local last = default
             poll = hs.timer.doEvery(M.TITLE_POLL, function()
                 if typed then
+                    poll:stop()
+                    poll = nil
                     return
                 end
                 -- A row you've moved to with the arrows or the pointer
