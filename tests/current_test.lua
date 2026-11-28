@@ -141,4 +141,27 @@ t.test("a write that fails says why, and is tried again next time", function()
     t.eq(d.calls[1], "mkdir /c/tide", "tried again")
 end)
 
+t.test("a partial write failure clears the last cache so going back rewrites both files", function()
+    local d = disk()
+    local orig_rename = d.rename
+    local fail_name = false
+    function d.rename(from, to)
+        if fail_name and to:match("workspace%.name$") then
+            return nil, "disk full"
+        end
+        return orig_rename(from, to)
+    end
+    local w = current.new("/c/tide", d)
+    t.eq(w.write("work"), true)
+    fail_name = true
+    local ok, err = w.write("play")
+    t.eq(ok, nil)
+    t.eq(err, "disk full")
+    t.eq(d.files["/c/tide/workspace"], "play\n", "first file already overwritten")
+    fail_name = false
+    t.eq(w.write("work"), true)
+    t.eq(d.files["/c/tide/workspace"], "work\n", "rewritten back to work")
+    t.eq(d.files["/c/tide/workspace.name"], "work\n")
+end)
+
 t.done("current")

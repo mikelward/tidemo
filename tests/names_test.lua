@@ -212,6 +212,10 @@ else
         t.eq(err:find('namePatterns[3] "no group" has no capture group', 1, true) ~= nil, true, err)
         files["/c/workspaces.json"] = { namePatterns = { "ok(\\d)" } }
         t.eq(names.load("/c", read, dec, run), { "ok(\\d)" })
+        files["/c/workspaces.json"] = { namePatterns = { "()|\\" } }
+        local bad_bs, bs_err = names.load("/c", read, dec, run)
+        t.eq(bad_bs, nil, "trailing backslash pattern must be rejected")
+        t.eq(bs_err:find("^workspaces.json: namePatterns%[1%] ") ~= nil, true, bs_err)
     end)
 end
 

@@ -68,13 +68,18 @@ function M.new(dir, fs, run_js)
             ok, err = fs.chmod(dir, "700")
         end
         local value, bad = names.sanitize(name, run_js)
+        local wrote_first = false
         if ok then
             ok, err = atomic.write(dir .. "/" .. M.FILE, value .. "\n", fs, "600")
+            wrote_first = ok == true
         end
         if ok then
             ok, err = atomic.write(dir .. "/" .. M.NAME_FILE, name .. "\n", fs, "600")
         end
         if not ok then
+            if wrote_first then
+                last = nil
+            end
             return nil, err
         end
         -- The files no longer hold `last`, so going back to it rewrites

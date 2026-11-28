@@ -104,6 +104,10 @@ function M.clean(v, report, path, seen)
         end
         for k, item in pairs(v) do
             local key = type(k) == "string" and k or tostring(k)
+            if not utf8.len(key) then
+                key = mend(key)
+                report(path .. "." .. key, "key that is not UTF-8, mended")
+            end
             local c = M.clean(item, report, path .. "." .. key, seen)
             if c ~= nil then
                 out[key] = c

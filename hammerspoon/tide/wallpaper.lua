@@ -211,8 +211,12 @@ end
 -- The folder the chooser opens in for `setting`: its file's, or `home`'s
 -- Pictures for none.
 function M.folder(setting, home)
-    local full = setting ~= "" and M.expand(setting, home) or ""
-    return full:match("^(.*)/[^/]*$") or (home .. "/Pictures")
+    local full = type(setting) == "string" and setting ~= "" and M.expand(setting, home) or ""
+    local dir = full:match("^(.*)/[^/]*$")
+    if dir == "" then
+        return "/"
+    end
+    return dir or (home .. "/Pictures")
 end
 
 return M

@@ -510,4 +510,14 @@ t.test("done hears the state once it's applied", function()
     t.eq(got.problem, "")
 end)
 
+t.test("removing an empty linearmouse.json clears its parse error and writes a fresh config", function()
+    local m = machine({ [CONFIG] = "" })
+    m.lm.apply("event")
+    t.eq(m.lm.state.problem ~= "", true, "0-byte file is a parse error")
+    m.files[CONFIG] = nil
+    m.lm.apply("event")
+    t.eq(m.lm.state.problem, "", "missing file is distinct from empty file")
+    t.eq(#m.writes, 1, "fresh config written after removing empty file")
+end)
+
 t.done("linearmouse_settings")

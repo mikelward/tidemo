@@ -160,7 +160,7 @@ end
 -- that doesn't compile, or has no capture group to give a name.
 function M.check_script(patterns)
     return "(function(){var ps=" .. js_array(patterns) .. ",bad=[];"
-        .. "for(var i=0;i<ps.length;i++){try{var g=new RegExp(ps[i]+\"|\").exec(\"\").length-1;"
+        .. "for(var i=0;i<ps.length;i++){try{new RegExp(ps[i]);var g=new RegExp(ps[i]+\"|\").exec(\"\").length-1;"
         .. "if(g<1)bad.push(\"namePatterns[\"+(i+1)+\"] \"+JSON.stringify(ps[i])+\" has no capture group\");}"
         .. "catch(e){bad.push(\"namePatterns[\"+(i+1)+\"] \"+JSON.stringify(ps[i])+\": \"+e.message);}}"
         .. "return JSON.stringify(bad);})()"
