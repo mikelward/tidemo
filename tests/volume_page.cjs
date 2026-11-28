@@ -74,6 +74,11 @@ assert.strictEqual(last(), JSON.stringify({ volume: 55 }), "live: sent as it mov
 assert.strictEqual(ids.percent.textContent, "55%");
 update({ name: "MacBook Speakers", volume: 41, muted: false, can_mute: true, live: true, outputs: [] });
 assert.strictEqual(ids.slider.value, "40", "an update doesn't move the slider under a drag");
+assert.strictEqual(ids.percent.textContent, "55%", "an update doesn't overwrite #percent under a drag");
+ids.slider.listeners.pointerup();
+update({ name: "MacBook Speakers", volume: 42, muted: false, can_mute: true, live: true, outputs: [] });
+assert.strictEqual(ids.slider.value, "42", "pointerup clears dragging even if change did not fire");
+assert.strictEqual(ids.percent.textContent, "42%");
 ids.slider.listeners.change({ target: { value: "60" } });
 assert.strictEqual(last(), JSON.stringify({ volume: 60 }));
 ids.mute.listeners.click();

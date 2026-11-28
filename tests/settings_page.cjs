@@ -2292,6 +2292,78 @@ assert.strictEqual(clip("clipboard-clear").disabled, true);
 
   sandbox.tide.update({ clockFiles: [], macos: { error: "macos.json doesn't parse", groups: [] } });
   assert.strictEqual(ids["mac-error"].textContent, "macos.json doesn't parse");
+
+  // Use macOS's clears an unsaved folder draft even when macOS's default matches the old base.
+  const folderOnly = (set) => ({ error: "", groups: [
+    { label: "Screenshots", rows: [
+      { name: "screenshots.folder", label: "Save screenshots to", kind: "folder", value: "~/Desktop", set, when: "now" },
+    ] },
+  ] });
+  sandbox.tide.update({ clockFiles: [], macos: folderOnly(true) });
+  box.children[1].children[1].value = "~/Shots";
+  box.children[1].children[1].listeners.input();
+  box.children[1].children[2].listeners.click();
+  sandbox.tide.update({ clockFiles: [], macos: folderOnly(false) });
+  assert.strictEqual(box.children[1].children[1].value, "~/Desktop", "macReset clears unsaved draft");
+}
+
+// Bar Position buttons keep keyboard focus across redraws.
+{
+  sandbox.tide.update({ clockFiles: [], bar: { position: "top" } });
+  const next = ids["bar-position"].children[3];
+  next.focus();
+  sandbox.tide.update({ clockFiles: [], bar: { position: "bottom" } });
+  assert.strictEqual(sandbox.document.activeElement, ids["bar-position"].children[3], "bar position button keeps focus");
+}
+
+// Stale askingPreset does not shadow yours.pending or persist once yours.own is false.
+{
+  const presets = [{ value: "tide", label: "tide" }, { value: "dwm", label: "dwm" }];
+  const showKeys = (yours) => sandbox.tide.update({
+    clockFiles: [],
+    shortcuts: { binds: [], failed: [], yours },
+  });
+  showKeys({ preset: "tide", own: true, presets, rows: [] });
+  ids["keys-presets"].children[2].listeners.click();
+  assert.strictEqual(ids["keys-ask"].hidden, false);
+  assert.ok(ids["keys-ask"].children[0].textContent.includes("Start from dwm"));
+  // A pending swap replaces the stale preset prompt.
+  showKeys({ preset: "tide", own: true, presets, rows: [], pending: { label: "Super+T", does: "Terminal" } });
+  assert.strictEqual(ids["keys-ask"].hidden, false);
+  assert.ok(ids["keys-ask"].children[0].textContent.includes("Swap them?"), "pending swap not shadowed by askingPreset");
+  // Trigger askingPreset again, then clear own.
+  ids["keys-presets"].children[2].listeners.click();
+  showKeys({ preset: "tide", own: false, presets, rows: [] });
+  assert.strictEqual(ids["keys-ask"].hidden, true, "askingPreset cleared when own becomes false");
+}
+
+// Dragging a Mouse slider and releasing without a value change (pointerup, no change) unfreezes updates.
+{
+  sandbox.tide.update({ clockFiles: [], mouse: { problem: "", pointer: { speed: 0.35 } } });
+  const slider = ids["mouse-rows"].children[1].children[1];
+  slider.value = "0.6";
+  slider.listeners.input();
+  slider.listeners.pointerup();
+  sandbox.tide.update({ clockFiles: [], mouse: { problem: "", pointer: { speed: 0.5 } } });
+  assert.strictEqual(ids["mouse-rows"].children[1].children[2].textContent, "0.5", "pointerup unfreezes mouse slider");
+}
+
+// Switching away from Appearance closes an open wallpaper grid so Escape closes the window.
+{
+  sandbox.tide.update({
+    clockFiles: [],
+    appearance: { chosen: true, dark: false },
+    appearanceFiles: { shared: JSON.stringify({ mode: "light" }), local: "{}" },
+  });
+  sandbox.tide.reveal("appearance");
+  const walls = ids.wallpapers.children.filter((li) => li.className !== "position");
+  walls[0].children[3].listeners.click();
+  sent.length = 0;
+  sandbox.tide.reveal("clocks");
+  assert.ok(sent.some((m) => m.wallpapersClosed === true), "switching page closes wallpaper grid");
+  sent.length = 0;
+  docListeners.keydown({ key: "Escape" });
+  assert.ok(sent.some((m) => m.close === true), "Escape on new page closes settings window");
 }
 
 console.log("settings page: ok");

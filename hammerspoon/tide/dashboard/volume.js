@@ -26,8 +26,12 @@ function update(s) {
   slider.hidden = fixed;
   $("percent").hidden = fixed;
   $("none").hidden = !fixed;
-  if (!fixed && !dragging) slider.value = String(state.volume);
-  $("percent").textContent = fixed ? "" : `${state.muted ? 0 : state.volume}%`;
+  if (!fixed && !dragging) {
+    slider.value = String(state.volume);
+    $("percent").textContent = `${state.muted ? 0 : state.volume}%`;
+  } else if (fixed) {
+    $("percent").textContent = "";
+  }
   const mute = $("mute");
   mute.innerHTML = speaker(state.muted);
   mute.disabled = !state.can_mute;
@@ -61,6 +65,12 @@ $("slider").addEventListener("change", (e) => {
   dragging = false;
   send({ volume: Number(e.target.value) });
 });
+const stopDrag = () => {
+  dragging = false;
+};
+$("slider").addEventListener("pointerup", stopDrag);
+$("slider").addEventListener("pointercancel", stopDrag);
+$("slider").addEventListener("blur", stopDrag);
 $("mute").addEventListener("click", () => send({ mute: !state.muted }));
 $("settings").addEventListener("click", () => send({ settings: true }));
 document.addEventListener("keydown", (e) => {
