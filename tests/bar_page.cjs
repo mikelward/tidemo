@@ -985,5 +985,14 @@ sandbox.tide.update({
   sandbox.tide.update({ uuid: "B", workspaces: ws, title: "Notes", icons: {}, notch: false, barLayout: moved });
   assert.strictEqual(ids.title.parent, ids.right);
   assert.strictEqual(ids.title.style.marginLeft, "", "no 220 px gap at the side");
+  // Over a notch, a side-zone title is hidden in #unplaced and must not
+  // collapse #clocks to compact to make room for it.
+  Object.assign(ids.bar, { clientWidth: 1000 });
+  Object.assign(ids.left, { offsetWidth: 400 });
+  Object.assign(ids.right, { offsetWidth: 450 });
+  Object.assign(ids.center, { offsetWidth: 0 });
+  sandbox.tide.update({ uuid: "B", workspaces: ws, title: "Notes", icons: {}, notch: true, barLayout: moved });
+  assert.strictEqual(ids.title.parent, ids.unplaced, "side-zone title hidden over notch");
+  assert.strictEqual(ids.clocks.classList.contains("compact"), false, "clocks not collapsed for hidden title");
 }
 console.log("bar page: ok");

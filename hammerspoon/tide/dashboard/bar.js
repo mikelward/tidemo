@@ -104,10 +104,12 @@ export function arrangement(stored, { notch = false, has = {} } = {}) {
   return out;
 }
 
-// The zone the title goes in, unless it's turned off (null).
-function titleZone(stored) {
+// The zone the title goes in, unless it's turned off or hidden over a notch (null).
+function titleZone(stored, overNotch = false) {
   const e = layoutList(stored).find((i) => i.id === "title");
-  return e.shown ? e.zone : null;
+  if (!e.shown) return null;
+  if (overNotch && e.zone !== "center") return null;
+  return e.zone;
 }
 
 // Where the center zone starts on a bar `width` wide, holding `center` px,
@@ -707,17 +709,20 @@ function titleRoomNow(width, widths, zone) {
 }
 
 function fit() {
-  spaceNotch();
-  fitNotch();
   const clocks = document.getElementById("clocks");
   clocks.classList.toggle("compact", false);
+  spaceNotch();
+  fitNotch();
   const width = document.getElementById("bar").clientWidth;
-  // The title keeps MIN_TITLE where it goes, unless it's turned off.
-  const zone = titleZone(layout);
+  // The title keeps MIN_TITLE where it goes, unless it's turned off or hidden over a notch.
+  const zone = titleZone(layout, notch);
   let widths = zoneWidths();
   const tight = zone !== null && titleRoomNow(width, widths, zone) < MIN_TITLE;
   clocks.classList.toggle("compact", tight);
-  if (tight) widths = zoneWidths();
+  if (tight) {
+    fitNotch();
+    widths = zoneWidths();
+  }
   const room = titleRoomNow(width, widths, zone);
   // Unmeasured, as before the page lays out, leaves the title as it is.
   if (Number.isFinite(room)) document.getElementById("title-text").style.maxWidth = `${Math.max(0, Math.floor(room))}px`;

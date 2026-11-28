@@ -340,6 +340,12 @@ function renderVolume(kind, s) {
     soundDragging = null;
     send({ [k.volume]: Number(slider.value) });
   });
+  const stopSoundDrag = () => {
+    if (soundDragging === kind) soundDragging = null;
+  };
+  slider.addEventListener("pointerup", stopSoundDrag);
+  slider.addEventListener("pointercancel", stopSoundDrag);
+  slider.addEventListener("blur", stopSoundDrag);
   row.append(mute, slider, level);
 }
 
@@ -476,6 +482,12 @@ function drawDisplays(st) {
         displayDragging = null;
         send({ displayBrightness: { uuid: d.uuid, level: Number(slider.value) } });
       });
+      const stopDisplayDrag = () => {
+        if (displayDragging === d.uuid) displayDragging = null;
+      };
+      slider.addEventListener("pointerup", stopDisplayDrag);
+      slider.addEventListener("pointercancel", stopDisplayDrag);
+      slider.addEventListener("blur", stopDisplayDrag);
       row.append(icon, slider, level);
       box.append(row);
     }
@@ -1105,6 +1117,7 @@ function closeCities(toChange) {
 
 function chooseCity(row) {
   cityPick.open = false;
+  cityPick.finding = false;
   const city = row.city === null ? null : { label: row.city.label, latitude: row.city.latitude, longitude: row.city.longitude };
   const error = document.getElementById("appearance-error");
   const r = withLocation(appearanceText("local"), city, appearanceText("shared"), null);
@@ -1514,6 +1527,12 @@ function pointerSlider(key, label) {
     pointerDragging = false;
     send({ mousePointer: { key, value: onSlider(key, Number(slider.value)) } });
   });
+  const stopPointerDrag = () => {
+    pointerDragging = false;
+  };
+  slider.addEventListener("pointerup", stopPointerDrag);
+  slider.addEventListener("pointercancel", stopPointerDrag);
+  slider.addEventListener("blur", stopPointerDrag);
   const row = el("div");
   row.className = "row volume";
   const name = el("span", label);
@@ -1946,12 +1965,6 @@ let macDrawn = "";
 // the setting's value is still `base`.
 const macDrafts = {};
 
-// `b` with a data-key, so a redraw puts the keyboard back on it.
-function keyed(b, key) {
-  b.setAttribute("data-key", key);
-  return b;
-}
-
 function macRow(r) {
   const row = el("p");
   row.className = "row";
@@ -2007,8 +2020,10 @@ function macRow(r) {
     row.append(input);
   }
   if (r.set) {
-    row.append(keyed(button("Use macOS's", `Use macOS's ${r.label}`, false, () => send({ macReset: r.name })),
-      `mac-${r.name}-reset`));
+    row.append(keyed(button("Use macOS's", `Use macOS's ${r.label}`, false, () => {
+      delete macDrafts[r.name];
+      send({ macReset: r.name });
+    }), `mac-${r.name}-reset`));
   }
   return row;
 }
@@ -2060,20 +2075,22 @@ const BAR_POSITION_CHOICES = Object.freeze([
   Object.freeze({ position: "menubar-middle", label: "Middle of menu bar" }),
 ]);
 function renderBar(b) {
-  const box = document.getElementById("bar-position");
-  box.replaceChildren();
-  const choices = BAR_POSITION_CHOICES;
-  const i = Math.max(0, choices.findIndex((c) => c.position === b?.position));
-  const step = (d) => send({ barPosition: choices[(i + d + choices.length) % choices.length].position });
-  document.getElementById("bar-drawn").hidden = choices[i].position.startsWith("menubar");
-  const shown = el("span", choices[i].label);
-  shown.className = "value";
-  box.append(
-    el("span", "Position"),
-    keyed(button("‹", "Previous: Position", false, () => step(-1)), "bar-position-prev"),
-    shown,
-    keyed(button("›", "Next: Position", false, () => step(1)), "bar-position-next"),
-  );
+  keepingFocus(() => {
+    const box = document.getElementById("bar-position");
+    box.replaceChildren();
+    const choices = BAR_POSITION_CHOICES;
+    const i = Math.max(0, choices.findIndex((c) => c.position === b?.position));
+    const step = (d) => send({ barPosition: choices[(i + d + choices.length) % choices.length].position });
+    document.getElementById("bar-drawn").hidden = choices[i].position.startsWith("menubar");
+    const shown = el("span", choices[i].label);
+    shown.className = "value";
+    box.append(
+      el("span", "Position"),
+      keyed(button("‹", "Previous: Position", false, () => step(-1)), "bar-position-prev"),
+      shown,
+      keyed(button("›", "Next: Position", false, () => step(1)), "bar-position-next"),
+    );
+  });
 }
 
 // The Bar page's Layout list: the bar's items by zone, Left, Center, then
@@ -2296,6 +2313,7 @@ function renderYours(yours) {
     b.setAttribute("aria-pressed", yours.preset === p.value ? "true" : "false");
     presets.append(b);
   }
+  if (!yours.own || (yours.pending && typeof yours.pending === "object")) askingPreset = "";
   const chosen = (yours.presets || []).find((p) => p.value === askingPreset);
   if (chosen) {
     ask.hidden = false;
@@ -2476,11 +2494,32 @@ export function searchedPart(row, query) {
 }
 const searchField = () => document.getElementById("settings-search");
 
+function closeAppearancePopovers() {
+  let changed = false;
+  if (colorsOpen) {
+    colorsOpen = false;
+    changed = true;
+  }
+  if (gridOpen) {
+    gridOpen = false;
+    send({ wallpapersClosed: true });
+    changed = true;
+  }
+  if (cityPick.open || cityPick.finding) {
+    cityPick.open = false;
+    cityPick.finding = false;
+    changed = true;
+  }
+  if (changed) renderAppearance();
+}
+
 // Show page `id`, or the first page for one the sidebar doesn't have.
 function showPage(id) {
   const ids = pageIds();
   if (ids.length === 0) return;
-  shownPage = ids.includes(id) ? id : ids[0];
+  const next = ids.includes(id) ? id : ids[0];
+  if (next !== "appearance") closeAppearancePopovers();
+  shownPage = next;
   for (const p of ids) {
     const el = document.getElementById(`page-${p}`);
     if (el) el.hidden = p !== shownPage;
@@ -2885,6 +2924,7 @@ window.tide = {
   },
   // The window brought forward again, with no page asked for.
   opened() {
+    closeAppearancePopovers();
     startSearch();
   },
 };
