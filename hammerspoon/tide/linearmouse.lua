@@ -196,16 +196,19 @@ function M.new(deps)
             else
                 natural = on
             end
+            local function tag(s)
+                return s == nil and "0" or ("1:" .. s)
+            end
             local dir = deps.dir or ""
             local shared = deps.read(dir .. "/input.json")
             local localtext = deps.read(dir .. "/input.local.json")
-            local inputs = (shared or "") .. "\0" .. (localtext or "")
+            local inputs = tag(shared) .. "\0" .. tag(localtext)
             local changed = last_inputs ~= nil and inputs ~= last_inputs
             last_inputs = inputs
             if deps.installed() then
                 local path = config_path()
                 local config = deps.read(path)
-                local key = inputs .. "\0" .. path .. "\0" .. (config or "") .. "\0" .. tostring(natural)
+                local key = inputs .. "\0" .. path .. "\0" .. tag(config) .. "\0" .. tostring(natural)
                 if key ~= last_key then
                     last_key = key
                     local problems = {}
@@ -234,7 +237,7 @@ function M.new(deps)
                                 last_key = nil
                             else
                                 -- What's in the file now.
-                                last_key = inputs .. "\0" .. path .. "\0" .. v.text .. "\0" .. tostring(natural)
+                                last_key = inputs .. "\0" .. path .. "\0" .. tag(v.text) .. "\0" .. tostring(natural)
                             end
                         end
                         self.state.lines, self.state.reverse = v.lines, v.reverse

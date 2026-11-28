@@ -48,4 +48,21 @@ t.test("a task that won't start isn't held, and says so", function()
     t.eq(r.running(), 0)
 end)
 
+t.test("a task whose callback fires synchronously during start is not leaked in held", function()
+    local r = runner.new(function(_, callback)
+        return {
+            start = function()
+                callback(0, "ok", "")
+                return true
+            end,
+        }
+    end)
+    local ran = false
+    t.eq(r.run("/bin/true", {}, function()
+        ran = true
+    end), true)
+    t.eq(ran, true)
+    t.eq(r.running(), 0, "synchronously finished task is not leaked")
+end)
+
 t.done("runner")

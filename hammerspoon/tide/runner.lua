@@ -17,9 +17,12 @@ function M.new(new_task)
             self.held[task] = nil
             done(code, err, out)
         end, args)
-        if task and task:start() then
+        if task then
             self.held[task] = true
-            return true
+            if task:start() then
+                return true
+            end
+            self.held[task] = nil
         end
         return false
     end

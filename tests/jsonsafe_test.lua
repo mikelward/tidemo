@@ -73,4 +73,11 @@ t.test("the encoder logs each problem once, and says when encoding still fails",
     t.eq(logs[2], "bar: couldn't encode its state as JSON: nil")
 end)
 
+t.test("table keys that aren't UTF-8 are mended too", function()
+    local out, said = clean({ ["bad\xffkey"] = 1 })
+    t.eq(out, { ["bad\u{FFFD}key"] = 1 })
+    t.eq(#said, 1)
+    t.eq(said[1]:find("not UTF-8, mended", 1, true) ~= nil, true, said[1])
+end)
+
 t.done("jsonsafe")
