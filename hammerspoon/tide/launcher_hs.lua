@@ -86,6 +86,9 @@ local function fetch_tabs(tide, done)
                     tide.adapter.log("tabs from " .. browser .. ": " .. tostring(err))
                     return
                 end
+                if type(err) == "string" and err:match("%S") then
+                    tide.adapter.log("tabs from " .. browser .. ": " .. err:gsub("%s+$", ""))
+                end
                 local list = launcher.parse_tabs(browser, out)
                 local windows = {}
                 for id, w in pairs(tide.wm.windows) do
