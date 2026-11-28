@@ -139,11 +139,15 @@ function M.new(hs, d)
         end)
     end
 
+    -- Whether the clipboard is currently lent to iTerm2 until its button comes up.
+    local lending = false
+
     -- Keep the clipboard and put `text` there, marked transient. False,
     -- with the clipboard back, when it can't.
     local function hold(text)
         -- A paste already under way holds the real clipboard: keep that
         -- one, not the text tide put there.
+        lending = false
         if restore_timer then
             restore_timer:stop()
             restore_timer = nil
@@ -256,7 +260,6 @@ function M.new(hs, d)
 
     -- Lend iTerm2 the clipboard for its own middle click, which pastes it,
     -- until the button comes up (self.released), or M.LEND_AT_MOST.
-    local lending = false
     local function lend(text)
         if not hold(text) then
             return

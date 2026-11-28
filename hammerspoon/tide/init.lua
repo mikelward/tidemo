@@ -207,6 +207,9 @@ local function choose_super(self, announce)
     end
     self.karabiner = karabiner
     self.super = super
+    if self.keys_hs then
+        self.keys_hs.stop()
+    end
     bind_all(self)
     if not karabiner and announce then
         self.adapter.notify(keys.FALLBACK_NOTICE)
@@ -540,7 +543,9 @@ function M.start(config)
         self.wm:restore_all()
         -- A paste under way has the selection on the pasteboard: the
         -- clipboard goes back first.
-        self.middle_paste.stop()
+        if self.middle_paste then
+            self.middle_paste.stop()
+        end
         -- macOS's own shadows back on, which the shadows setting may have
         -- turned off for every window (SPEC.md §5.7).
         if self.dim then
@@ -867,7 +872,9 @@ function M.start(config)
         if self.dashboard then
             self.dashboard.refresh()
         end
-        self.settings.refresh()
+        if self.settings then
+            self.settings.refresh()
+        end
     end)
     -- The desktop picture from tide's wallpapers, light and dark
     -- (SPEC.md §10), and the files the settings window sets them in.
@@ -949,6 +956,7 @@ function M.start(config)
     -- swap twice. An older tide's Apple keyboard reorder rule is taken out,
     -- and a keyboard type set in the files picks the Super key, once
     -- Karabiner's rules are read (below); left unset, it stays as it is.
+    local keys_gen = 0
     function self.apply_keys()
         -- Not before Karabiner's rules are read, below: which of the two
         -- swaps depends on them, and the wrong one even for a moment could
@@ -956,21 +964,47 @@ function M.start(config)
         if not self.keys_ready then
             return
         end
+        keys_gen = keys_gen + 1
+        local mine = keys_gen
         local pc = self.keyboard_type == "pc"
         local caps = self.compose ~= nil and self.caps_compose
         local kr = self.karabiner_rules
         local in_karabiner = kr ~= nil and kr.has_config()
+        local function finish_karabiner()
+            if not kr then
+                return
+            end
+            local ok, why = kr.remove_mac_keyboards()
+            if not ok then
+                self.adapter.log("keyboard type: " .. tostring(why))
+            end
+            if self.keyboard_type == nil then
+                return
+            end
+            local super = kr.super()
+            local want = pc and "win" or "option"
+            if super ~= "none" and super ~= want then
+                settings_hs.choose_super(self, want)
+            end
+        end
         if in_karabiner then
             capslock.follow(self.caps_state, { caps = false, pc = false, karabiner = true }, self.adapter.run,
                 self.adapter.log)
             local function swaps(out)
+                if mine ~= keys_gen then
+                    return
+                end
                 local ok, why = kr.set_swaps({ swap = pc, compose = caps, apple = kr.apple_keyboards(out) })
                 if not ok then
                     self.adapter.log("keyboard swaps: " .. tostring(why))
                 end
+                finish_karabiner()
             end
             -- The Apple keyboards connected, each given its own swap.
             local started = pc and self.adapter.run(karabiner.CLI, { "--list-connected-devices" }, function(code, err, out)
+                if mine ~= keys_gen then
+                    return
+                end
                 if code ~= 0 then
                     self.adapter.log("keyboards: karabiner_cli exited " .. tostring(code) .. ": " .. tostring(err))
                 end
@@ -982,24 +1016,11 @@ function M.start(config)
             if not started then
                 swaps(nil)
             end
+            return
         else
             capslock.follow(self.caps_state, { caps = caps, pc = pc }, self.adapter.run, self.adapter.log)
         end
-        if not kr then
-            return
-        end
-        local ok, why = kr.remove_mac_keyboards()
-        if not ok then
-            self.adapter.log("keyboard type: " .. tostring(why))
-        end
-        if self.keyboard_type == nil then
-            return
-        end
-        local super = kr.super()
-        local want = pc and "win" or "option"
-        if super ~= "none" and super ~= want then
-            settings_hs.choose_super(self, want)
-        end
+        finish_karabiner()
     end
     self.macprefs.load()
     -- Light or dark on tide's schedule, once a mode's set in its files.

@@ -836,4 +836,14 @@ t.test("a profile you delete leaves its swaps behind, not on the profile selecte
     t.eq(swaps_in(m, 1).left_control, "escape", "yours stays when the swap goes")
 end)
 
+t.test("a failed set_swaps leaves self.swap and the saved setting unchanged", function()
+    local m = machine(with_assets("{bad json", { ["pc-terminal.json"] = SWAP_RULE }))
+    t.eq(m.k.swap, false)
+    local ok, err = m.k.set_swaps({ swap = true, apple = {} })
+    t.eq(ok, nil)
+    t.eq(type(err), "string")
+    t.eq(m.k.swap, false, "swap stays false when check failed")
+    t.eq(m.settings[karabiner.SWAP_KEY], nil, "setting not flipped on failure")
+end)
+
 t.done("karabiner")
