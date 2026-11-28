@@ -550,13 +550,15 @@ function M.new(deps)
         if not deps.read(config_path) then
             return nil, M.NO_CONFIG
         end
-        self.want = want
+        local prev_want = self.want
         local prev = self.swap
+        self.want = want
         local swap = want.swap == true
         local moved = swap ~= prev
         self.swap = swap
         self.check(true, moved)
         if self.swap_error then
+            self.want = prev_want
             self.swap = prev
             return nil, self.swap_error
         end
