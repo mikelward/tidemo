@@ -47,7 +47,7 @@ function M.new(tide, changed)
     local function notch_areas(screens)
         local parts = {}
         for _, s in ipairs(screens) do
-            parts[#parts + 1] = string.format("%s:%g,%g", s.uuid, s.full.x, s.full.w)
+            parts[#parts + 1] = string.format("%s:%g,%g,%g", s.uuid, s.full.x, s.full.y, s.full.w)
         end
         local key = table.concat(parts, ";")
         if key ~= areas_key then
@@ -151,7 +151,7 @@ function M.new(tide, changed)
         -- Nothing new to draw, every two seconds (init.lua's poll).
         local parts = { frame.x, frame.y, frame.w, frame.h, look.here.white }
         for _, chip in ipairs(chips) do
-            parts[#parts + 1] = chip.label .. "/" .. chip.look
+            parts[#parts + 1] = chip.label .. "/" .. chip.look .. (chip.here and "/1" or "/0")
         end
         local key = table.concat(parts, "|")
         if c.key == key and c.shown then

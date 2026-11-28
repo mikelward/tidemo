@@ -442,4 +442,105 @@ t.test("the wallpaper grid reaches the page with its lists as lists, empty or no
     t.eq(text:find('"images":[]', 1, true) ~= nil, true, text)
 end)
 
+t.test("closing Tide Settings with Esc stops the Bluetooth and network pollers and wallpaper grid", function()
+    local was = _G.hs
+    local bt_watching, np_watching, gallery_closed, keys_stopped, own_cleared, deleted = nil, nil, 0, 0, 0, 0
+    local msg_cb, nav_cb
+    local json = require("json")
+    _G.hs = {
+        json = { encode = json.encode, decode = json.decode },
+        inspect = tostring,
+        settings = { get = function() return nil end, set = function() end },
+        drawing = { windowLevels = { floating = 3 } },
+        keycodes = { layouts = function() return {} end, methods = function() return {} end,
+            currentMethod = function() return nil end, currentLayout = function() return "US" end },
+        webview = {
+            usercontent = {
+                new = function()
+                    return { setCallback = function(_, fn) msg_cb = fn end }
+                end,
+            },
+            new = function()
+                return {
+                    windowStyle = function() end,
+                    level = function() end,
+                    windowTitle = function() end,
+                    allowTextEntry = function() end,
+                    navigationCallback = function(_, fn) nav_cb = fn end,
+                    windowCallback = function() end,
+                    html = function() end,
+                    show = function() end,
+                    hswindow = function() return nil end,
+                    evaluateJavaScript = function() end,
+                    delete = function() deleted = deleted + 1 end,
+                }
+            end,
+        },
+    }
+    local saved_bt = package.loaded["tide.bluetooth_hs"]
+    local saved_np = package.loaded["tide.netpower_hs"]
+    local saved_sound = package.loaded["tide.sound_hs"]
+    local saved_disp = package.loaded["tide.displays_hs"]
+    package.loaded["tide.bluetooth_hs"] = {
+        new = function()
+            return {
+                state = function() return {} end,
+                handle = function() return false end,
+                watch = function(on) bt_watching = on end,
+            }
+        end,
+    }
+    package.loaded["tide.netpower_hs"] = {
+        new = function()
+            return {
+                state = function() return {} end,
+                handle = function() return false end,
+                watch = function(on) np_watching = on end,
+            }
+        end,
+    }
+    package.loaded["tide.sound_hs"] = {
+        new = function() return { state = function() return {} end, handle = function() return false end } end,
+    }
+    package.loaded["tide.displays_hs"] = {
+        new = function()
+            return { state = function() return {} end, handle = function() return false end, read_ddc = function() end }
+        end,
+    }
+    package.loaded["tide.settings_hs"] = nil
+    local settings_hs = require("tide.settings_hs")
+    local s = settings_hs.new({
+        adapter = {
+            log = function() end,
+            after = function(_, fn) fn() end,
+        },
+        wm = {
+            muted = { list = {} },
+            current_screen = function() return "A" end,
+            screen_by_uuid = function() return { area = { x = 0, y = 0, w = 1920, h = 1080 } } end,
+            own_window = function(_, _, f) if f == nil then own_cleared = own_cleared + 1 end end,
+            floating_now = function() return {} end,
+        },
+        keys_hs = { stop = function() keys_stopped = keys_stopped + 1 end, page = function() return { rows = {}, presets = {} } end },
+        wallpaper = { gallery_closed = function() gallery_closed = gallery_closed + 1 end },
+    })
+    s.show()
+    nav_cb("didFinishNavigation")
+    t.eq(bt_watching, true)
+    t.eq(np_watching, true)
+    msg_cb({ body = { close = true } })
+    _G.hs = was
+    package.loaded["tide.bluetooth_hs"] = saved_bt
+    package.loaded["tide.netpower_hs"] = saved_np
+    package.loaded["tide.sound_hs"] = saved_sound
+    package.loaded["tide.displays_hs"] = saved_disp
+    package.loaded["tide.settings_hs"] = nil
+    t.eq(deleted, 1)
+    t.eq(keys_stopped, 1)
+    t.eq(own_cleared, 1)
+    t.eq(bt_watching, false, "Bluetooth polling stopped on Esc close")
+    t.eq(np_watching, false, "network/power polling stopped on Esc close")
+    t.eq(gallery_closed, 1, "wallpaper gallery stopped on Esc close")
+end)
+
 t.done("settings")

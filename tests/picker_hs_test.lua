@@ -23,6 +23,9 @@ local function stub()
                 function c:choices() end
                 function c:placeholderText() end
                 function c:queryChangedCallback() end
+                function c:invalidCallback(fn)
+                    c.on_invalid = fn
+                end
                 function c:isVisible()
                     return c.visible
                 end
@@ -144,6 +147,11 @@ t.test("a second opening pastes into the app in front then, not the first one's"
     p.show("clipboard")
     s.choose("x")
     t.eq(s.strokes[1].app == other, true)
+end)
+
+t.test("an invalidCallback is set so Return on placeholder rows leaves the picker open", function()
+    local s = setup()
+    t.eq(type(s.chooser.on_invalid), "function")
 end)
 
 t.done("picker_hs")
