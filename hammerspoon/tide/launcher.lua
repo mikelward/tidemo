@@ -303,8 +303,12 @@ function M.tab_script(b)
                             set f to 0
                             if t is a then set f to 1
                             set out to out & w & tab & t & tab & f & tab & i & tab & n & tab & u & tab & nm & linefeed
+                        on error number errNum
+                            log "skipped tab " & t & " of window " & w & " (error " & errNum & ")"
                         end try
                     end repeat
+                on error number errNum
+                    log "skipped window " & w & " (error " & errNum & ")"
                 end try
             end repeat
         end tell

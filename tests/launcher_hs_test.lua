@@ -163,7 +163,7 @@ local function apps_stub(running)
         },
         task = {
             new = function(path, done, args)
-                local task = { path = path, args = args }
+                local task = { path = path, args = args, done = done }
                 function task:start()
                     s.tasks[#s.tasks + 1] = task
                     return task
@@ -194,6 +194,25 @@ t.test("only a running browser is asked for its tabs", function()
     t.eq(#s.tasks, 1)
     t.eq(s.tasks[1].path, "/usr/bin/osascript")
     t.eq(s.tasks[1].args[2]:find("Safari", 1, true) ~= nil, true, s.tasks[1].args[2])
+end)
+
+t.test("fetch_tabs logs stderr diagnostics even when osascript exits 0 with partial tabs", function()
+    local s, launcher_hs = apps_stub({ ["com.apple.Safari"] = { name = "Safari" } })
+    local logged, got = {}, nil
+    launcher_hs.fetch_tabs({
+        adapter = {
+            log = function(line)
+                logged[#logged + 1] = line
+            end,
+            title = function() return nil end,
+        },
+        wm = { windows = {} },
+    }, function(list)
+        got = list
+    end)
+    s.tasks[1].done(0, "1\t1\t1\t7\tHome\thttps://example.com/\tHome\n", "skipped window 2 (error -1728)\n")
+    t.eq(#got, 1, "readable tabs still returned")
+    t.eq(logged, { "tabs from Safari: skipped window 2 (error -1728)" })
 end)
 
 t.done("launcher_hs")
