@@ -1581,7 +1581,11 @@ end
 -- before it and before those that were after it, however they arrived.
 -- Windows not from that save stay where they are.
 function M:insert_back(id, w)
-    local order = self:part_of(w).order
+    local part = self:part_of(w)
+    if not part then
+        return
+    end
+    local order = part.order
     local lo, hi = 1, #order + 1
     for i, other in ipairs(order) do
         local o = self.windows[other]
@@ -1673,6 +1677,10 @@ function M:forget(id, pos, at)
     remove_value(self.history, id)
     self.attention:gone(id)
     self.tab_hosts[id] = nil
+    if self.move_timers and self.move_timers[id] then
+        self.move_timers[id]:stop()
+        self.move_timers[id] = nil
+    end
 end
 
 -- Match what tide knows to the windows that exist now: add new ones, forget
@@ -2327,7 +2335,10 @@ function M:send(id, name, defer)
     if not w.floating then
         -- A window you send joins the end of the stack there, whatever
         -- new_window says: that's for windows that open.
-        layout.insert(self:part_of(w), id, nil, { new_window = "end" })
+        local part = self:part_of(w)
+        if part then
+            layout.insert(part, id, nil, { new_window = "end" })
+        end
     end
     table.insert(self.mru[n], 1, id)
     if not defer then
@@ -3057,9 +3068,7 @@ function M:moved(id)
             -- last put the tile, which mid-drag may not be where it started.
             self:retile(self:fights_drag(id, self.placed[id], st.frame) and id or nil)
         end
-        self.a.after(0.1, function()
-            self:moved(id)
-        end)
+        self:poll_moved(id)
         return
     end
     if same(st.frame, self.placed[id]) then
@@ -3067,12 +3076,23 @@ function M:moved(id)
     end
     if down then
         -- A move waits for the drop, which may swap it.
-        self.a.after(0.1, function()
-            self:moved(id)
-        end)
+        self:poll_moved(id)
         return
     end
     self:request(id, st.frame)
+end
+
+-- Poll window `id` once in 0.1 s while the button stays down, replacing any
+-- earlier poll for it so a burst of windowMoved events doesn't multiply them.
+function M:poll_moved(id)
+    self.move_timers = self.move_timers or {}
+    if self.move_timers[id] then
+        self.move_timers[id]:stop()
+    end
+    self.move_timers[id] = self.a.after(0.1, function()
+        self.move_timers[id] = nil
+        self:moved(id)
+    end)
 end
 
 -- A Super+drag or Super+right-drag starting at x, y. Returns the drag, or
@@ -4107,7 +4127,10 @@ function A.toggle_float(self)
         remove_value(self.floats, id)
         w.screen = self:screen_of_frame((self.a.state(id) or {}).frame) or w.screen
         w.from, w.from_pos = nil, nil
-        layout.insert(self:part_of(w), id, nil, self.layout)
+        local part = self:part_of(w)
+        if part then
+            layout.insert(part, id, nil, self.layout)
+        end
     else
         self:float_tile(id, self.a.facts(id))
         -- Floated by the key, with no rule covering it: tide asks whether
@@ -4135,6 +4158,7 @@ function A.minimize(self)
     if not (w and w.ws) or w.mine then
         return
     end
+    self:let_go()
     self:mark_mine(id)
     self:reconcile()
     self:retile()
@@ -4356,7 +4380,7 @@ function A.move_ws(self, d)
     local uuid = self:current_screen()
     local cur = self:current_ws()
     local n = self:step_from(cur, d, true)
-    if id and n ~= cur and self:send(id, n) then
+    if id and n ~= cur and self:send(id, n, true) then
         self:show(n, uuid)
         self:choose(id)
     end

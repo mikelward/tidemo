@@ -69,6 +69,17 @@ t.test("in threecol, a left-hand stack window's inner edge is its right", functi
     t.eq(mouse.mfact_for("threecol", { nmaster = 1 }, 3, 3, AREA, old, new), 0.6)
 end)
 
+t.test("in threecol, dragging a side stack window's inner edge past center still sets the split", function()
+    -- Right-hand stack window (750..1000) dragged all the way to x = 0 (center 500 = cx).
+    local old_r = { x = 750, y = 0, w = 250, h = 800 }
+    local new_r = { x = 0, y = 0, w = 1000, h = 800 }
+    t.eq(mouse.mfact_for("threecol", { nmaster = 1 }, 2, 3, AREA, old_r, new_r), -1.0)
+    -- Left-hand stack window (0..250) dragged all the way to x+w = 1000 (center 500 = cx).
+    local old_l = { x = 0, y = 0, w = 250, h = 800 }
+    local new_l = { x = 0, y = 0, w = 1000, h = 800 }
+    t.eq(mouse.mfact_for("threecol", { nmaster = 1 }, 3, 3, AREA, old_l, new_l), -1.0)
+end)
+
 t.test("in twocol, the last master's right edge sets the split", function()
     local old = { x = 360, y = 0, w = 360, h = 800 }
     local new = { x = 360, y = 0, w = 440, h = 800 }

@@ -73,6 +73,9 @@ local function watched()
             id = function() return id end,
         }, "app", event)
     end
+    function s.fire_nil(event)
+        subs[event](nil, "app", event)
+    end
     return s
 end
 
@@ -388,6 +391,56 @@ t.test("a click says whether it's on the Dock, a notification, a menu, tide, a w
     t.eq(at(1800, 900), { "desktop" })
     t.eq(at(10, 10, { list[5] }), { "menu" }, "the menu bar")
     t.eq(at(500, 1010, { win(4, 13, "Dock", 20, 400, 1000, 1100, 80) }), { "dock" }, "by name, with no bundle")
+end)
+
+t.test("window and app watchers ignore nil handles without error", function()
+    local s = watched()
+    s.fire_nil("focused")
+    t.eq(s.focused, {})
+    local app_cb
+    _G.hs.application = {
+        get = function() return nil end,
+        applicationsForBundleID = function() return {} end,
+        watcher = {
+            launched = "launched",
+            new = function(fn)
+                app_cb = fn
+                return { start = function() end }
+            end,
+        },
+    }
+    package.loaded["tide.hs_adapter"] = nil
+    require("tide.hs_adapter").notifications(function() end, function() end)
+    app_cb("gone", "launched", nil)
+end)
+
+t.test("a right click or release doesn't drop or overwrite an active Super+left drag", function()
+    local grabs, updates, drops = 0, 0, 0
+    local fire = tapped({
+        clicked = function() end,
+        grab = function(kind)
+            grabs = grabs + 1
+            return { kind = kind }
+        end,
+        update = function()
+            updates = updates + 1
+        end,
+        drop = function()
+            drops = drops + 1
+        end,
+        selected = function() end,
+    })
+    t.eq(fire("leftMouseDown", 0, { alt = true }), true, "starts move drag")
+    t.eq(fire("rightMouseDown", 1, { alt = true }), false, "doesn't overwrite move drag")
+    t.eq(fire("rightMouseDragged", 1, {}), false, "doesn't update move drag")
+    t.eq(fire("rightMouseUp", 1, {}), false, "doesn't drop move drag or swallow rightMouseUp")
+    t.eq(grabs, 1)
+    t.eq(updates, 0)
+    t.eq(drops, 0)
+    t.eq(fire("leftMouseDragged", 0, {}), true)
+    t.eq(fire("leftMouseUp", 0, {}), true)
+    t.eq(updates, 1)
+    t.eq(drops, 1)
 end)
 
 t.done("adapter")
