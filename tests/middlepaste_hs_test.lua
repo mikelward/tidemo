@@ -788,4 +788,24 @@ t.test("turned on without Accessibility, macOS asks and a notification opens the
     t.eq(w.asks, 2)
 end)
 
+t.test("a late iTerm2 release doesn't cancel a paste started in another app", function()
+    local w = world()
+    w.paste.set(true)
+    w.select("picked words", 1)
+    -- Start lending to iTerm2 without releasing yet.
+    w.under = terminal(w, "com.googlecode.iterm2")
+    t.eq(w.paste.click(1, 1), false)
+    -- Now middle-click a text field in another app (pid 2) before iTerm2's release arrives.
+    w.front, w.focused, w.under = 1, focused(""), field(2)
+    t.eq(w.paste.click(1, 1), true)
+    -- Let paste() start (calls hold() and schedules CLICK_SETTLE send timer).
+    w.timers[2].fn()
+    -- A late release from iTerm2 must not stop the pending Command+V timer.
+    w.paste.released()
+    w.front = 2
+    w.run()
+    t.eq(w.events[3], "cmd+v pastes picked words")
+    t.eq(w.board, { [TEXT] = "the clipboard" })
+end)
+
 t.done("middlepaste_hs")

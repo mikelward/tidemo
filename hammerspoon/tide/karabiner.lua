@@ -551,14 +551,16 @@ function M.new(deps)
             return nil, M.NO_CONFIG
         end
         self.want = want
+        local prev = self.swap
         local swap = want.swap == true
-        local moved = swap ~= self.swap
+        local moved = swap ~= prev
         self.swap = swap
-        deps.set(M.SWAP_KEY, swap)
         self.check(true, moved)
         if self.swap_error then
+            self.swap = prev
             return nil, self.swap_error
         end
+        deps.set(M.SWAP_KEY, swap)
         return true
     end
 
