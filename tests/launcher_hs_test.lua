@@ -144,6 +144,27 @@ t.test("a browser's tabs that answer while the switcher's open join it", functio
     launcher.cancel()
 end)
 
+t.test("a failed hotkey bind doesn't leak the rest of the launcher's hotkeys on close", function()
+    local s = stub()
+    local deleted, count = 0, 0
+    s.hs.hotkey.bind = function()
+        count = count + 1
+        if count == 1 then
+            return nil
+        end
+        return {
+            delete = function()
+                deleted = deleted + 1
+            end,
+        }
+    end
+    local launcher = launcher_with(s)
+    launcher.show("launch")
+    t.eq(count, 4)
+    launcher.cancel()
+    t.eq(deleted, 3, "every bound hotkey must be deleted even after a nil bind")
+end)
+
 -- hs.application.get as Hammerspoon's application.lua has it: by bundle
 -- ID first, and failing that, a walk of every running app by name, which
 -- takes tens of milliseconds a time.

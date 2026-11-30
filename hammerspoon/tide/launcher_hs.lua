@@ -627,29 +627,33 @@ function M.new(tide)
         tide.wm:hold("launcher", true)
         step("hold")
         fresh = false
-        open_keys = {
-            hs.hotkey.bind({ "cmd" }, "return", function()
-                -- With no row to pick, or only an empty scope's, select()
-                -- leaves the launcher open, and the next plain Return
-                -- mustn't count as fresh.
-                local row = chooser:selectedRowContents()
-                if row and row.id then
-                    fresh = true
-                    chooser:select()
-                end
-            end),
-            hs.hotkey.bind({}, "tab", function()
-                set_scope(launcher.next_scope(scope))
-            end),
-            hs.hotkey.bind({ "shift" }, "tab", function()
-                set_scope(launcher.next_scope(scope, true))
-            end),
-            -- Mute or unmute the row's app or site (SPEC.md §14.2).
-            hs.hotkey.bind(M.MUTE_KEY.mods, M.MUTE_KEY.key, function()
-                local row = chooser:selectedRowContents()
-                toggle_mute(row and by_id[row.id])
-            end),
-        }
+        open_keys = {}
+        local function add_key(k)
+            if k then
+                open_keys[#open_keys + 1] = k
+            end
+        end
+        add_key(hs.hotkey.bind({ "cmd" }, "return", function()
+            -- With no row to pick, or only an empty scope's, select()
+            -- leaves the launcher open, and the next plain Return
+            -- mustn't count as fresh.
+            local row = chooser:selectedRowContents()
+            if row and row.id then
+                fresh = true
+                chooser:select()
+            end
+        end))
+        add_key(hs.hotkey.bind({}, "tab", function()
+            set_scope(launcher.next_scope(scope))
+        end))
+        add_key(hs.hotkey.bind({ "shift" }, "tab", function()
+            set_scope(launcher.next_scope(scope, true))
+        end))
+        -- Mute or unmute the row's app or site (SPEC.md §14.2).
+        add_key(hs.hotkey.bind(M.MUTE_KEY.mods, M.MUTE_KEY.key, function()
+            local row = chooser:selectedRowContents()
+            toggle_mute(row and by_id[row.id])
+        end))
         step("keys")
         -- tide's look, for the system's appearance now (SPEC.md §9).
         local dark = hs.host.interfaceStyle() == "Dark"

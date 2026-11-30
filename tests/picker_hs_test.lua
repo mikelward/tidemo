@@ -154,4 +154,24 @@ t.test("an invalidCallback is set so Return on placeholder rows leaves the picke
     t.eq(type(s.chooser.on_invalid), "function")
 end)
 
+t.test("a failed hotkey bind doesn't leak the rest of the picker's hotkeys on close", function()
+    local s, p = setup()
+    local deleted, count = 0, 0
+    _G.hs.hotkey.bind = function()
+        count = count + 1
+        if count == 1 then
+            return nil
+        end
+        return {
+            delete = function()
+                deleted = deleted + 1
+            end,
+        }
+    end
+    p.show("clipboard")
+    t.eq(count, 3)
+    s.chooser:cancel()
+    t.eq(deleted, 2, "every bound hotkey must be deleted even after a nil bind")
+end)
+
 t.done("picker_hs")
