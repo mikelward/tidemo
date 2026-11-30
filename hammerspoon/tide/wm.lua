@@ -3569,7 +3569,8 @@ function M:focused_window(id)
     local prev = self.history[1]
     remove_value(self.history, id)
     table.insert(self.history, 1, id)
-    self.attention:focused(id, w.app, self.tab_hosts[id])
+    local clear_pinned = self:shown(w.ws) or (self.parked[id] and how ~= nil)
+    self.attention:focused(id, w.app, self.tab_hosts[id], clear_pinned)
     self:changed()
     -- However the tile got focus, its floats go back over it. A focused
     -- float comes to the front, so it moves to the top of wm.floats, which
@@ -4684,6 +4685,9 @@ function M:mark_target(m)
             end
         end
     end
+    if m.target and self.windows[m.target] and self.windows[m.target].ws then
+        return m.target
+    end
     return ids[1]
 end
 
@@ -4715,19 +4719,49 @@ function A.next_attention(self)
     end
     local w = self.windows[id]
     self:activate(id)
-    self.attention:focused(id, w.app, self.tab_hosts[id])
+    self.attention:focused(id, w.app, self.tab_hosts[id], true)
     self:changed()
 end
 
 -- `app` sent a notification, from browser site `site` or nil (SPEC.md
--- §14.2). The app you're in needs no mark: you're looking at it.
+-- §14.2). The app you're in needs no mark: you're looking at it. Pin the
+-- mark to one window now so switching to another workspace running the
+-- same app does not move the urgent icon onto that workspace.
 function M:notified(app, site)
     local f = self.a.focused()
     local w = f and self.windows[f]
     if w and w.app == app and (not site or self.tab_hosts[f] == site) then
         return
     end
-    self.attention:notified(app, site)
+    local ids = self:app_windows(app)
+    local target
+    if site then
+        for _, id in ipairs(ids) do
+            if self.tab_hosts[id] == site then
+                target = id
+                break
+            end
+        end
+    end
+    if not target then
+        for _, id in ipairs(ids) do
+            local win = self.windows[id]
+            if win and win.ws and not self:shown(win.ws) then
+                target = id
+                break
+            end
+        end
+    end
+    if not target then
+        for _, id in ipairs(ids) do
+            if id ~= f then
+                target = id
+                break
+            end
+        end
+    end
+    target = target or ids[1]
+    self.attention:notified(app, site, target)
     self:changed()
 end
 

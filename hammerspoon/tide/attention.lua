@@ -27,6 +27,9 @@ function M:mark(m)
     self.clock = self.clock + 1
     m.at = self.clock
     remove(self.marks, function(x)
+        if m.kind == "app" then
+            return x.kind == "app" and x.app == m.app and x.site == m.site
+        end
         return x.kind == m.kind and x.app == m.app and x.id == m.id and x.site == m.site
     end)
     table.insert(self.marks, 1, m)
@@ -34,8 +37,10 @@ end
 
 -- `app` sent a notification (SPEC.md §14.2): the app is marked, and
 -- `site`, a browser notification's host or nil, says which of its windows.
-function M:notified(app, site)
-    self:mark({ kind = "app", app = app, site = site })
+-- `target`, if given, pins the mark to that window so switching workspaces
+-- does not move the mark onto another window of the same app.
+function M:notified(app, site, target)
+    self:mark({ kind = "app", app = app, site = site, target = target })
 end
 
 -- Window `id` of `app` rang the bell.
@@ -50,10 +55,13 @@ end
 
 -- You focused window `id` of `app`, whose front tab is on `host` (or nil):
 -- its marks clear, and its app's, except a browser notification's from
--- another site, which waits for a window on that site.
-function M:focused(id, app, host)
+-- another site, which waits for a window on that site (or an explicit focus
+-- of its pinned target when its front tab isn't known).
+function M:focused(id, app, host, clear_pinned)
     remove(self.marks, function(m)
-        return m.id == id or (m.kind == "app" and m.app == app and (not m.site or m.site == host))
+        return m.id == id or (m.kind == "app" and m.app == app and (
+            not m.site or m.site == host or (clear_pinned and m.target == id and host == nil)
+        ))
     end)
 end
 
@@ -61,6 +69,11 @@ function M:gone(id)
     remove(self.marks, function(m)
         return m.id == id
     end)
+    for _, m in ipairs(self.marks) do
+        if m.target == id then
+            m.target = nil
+        end
+    end
 end
 
 -- Drop the marks `muted` now covers, after a mute.
