@@ -808,4 +808,25 @@ t.test("a late iTerm2 release doesn't cancel a paste started in another app", fu
     t.eq(w.board, { [TEXT] = "the clipboard" })
 end)
 
+t.test("turning middle-click paste off or stopping cancels pending read and paste timers", function()
+    local w = world()
+    w.paste.set(true)
+    w.front, w.focused = 1, focused("stale selection")
+    w.paste.selected()
+    w.paste.set(false)
+    w.run()
+    w.paste.set(true)
+    w.front, w.focused, w.under = 2, focused(""), field(2)
+    t.eq(w.paste.click(1, 1), false, "read timer scheduled before set(false) must not remember text")
+
+    -- Pending paste timer scheduled before stop() must not touch the clipboard or send events.
+    w.select("picked words", 1)
+    w.front, w.focused, w.under = 2, focused(""), field(2)
+    t.eq(w.paste.click(1, 1), true)
+    w.paste.stop()
+    w.run()
+    t.eq(w.events, {}, "paste timer scheduled before stop() must not run")
+    t.eq(w.board, { [TEXT] = "the clipboard" }, "clipboard must stay untouched after stop()")
+end)
+
 t.done("middlepaste_hs")

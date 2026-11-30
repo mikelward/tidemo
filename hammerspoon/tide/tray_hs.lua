@@ -101,6 +101,9 @@ function M.new(tide)
         elseif msg == "mouseUp" then
             hide_tip()
             local item = st.items[i]
+            if not item then
+                return
+            end
             -- Out of the canvas's own callback before changing the screen.
             tide.adapter.after(0, function()
                 tray.click(wm, item.id)

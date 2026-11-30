@@ -278,6 +278,32 @@ function M.new(hs, d)
         end
     end
 
+    local pending_timers = {}
+
+    local function cancel_pending()
+        for timer in pairs(pending_timers) do
+            timer:stop()
+        end
+        pending_timers = {}
+    end
+
+    local function after(seconds, fn)
+        local timer
+        timer = hs.timer.doAfter(seconds, function()
+            if timer then
+                pending_timers[timer] = nil
+            end
+            if not on then
+                return
+            end
+            fn()
+        end)
+        if timer then
+            pending_timers[timer] = true
+        end
+        return timer
+    end
+
     -- Follow the setting. Turned on without Accessibility, nothing can be
     -- read or pasted: macOS asks for it, and a notification says where to
     -- turn it on, opening the list when clicked.
@@ -285,6 +311,7 @@ function M.new(hs, d)
         on = value == true
         if not on then
             remembered = nil
+            cancel_pending()
         end
         if not middlepaste.should_ask(on, d.accessibility()) then
             asked = false
@@ -314,9 +341,11 @@ function M.new(hs, d)
             if not d.kitty_selection then
                 return
             end
-            hs.timer.doAfter(middlepaste.READ_AFTER, function()
+            after(middlepaste.READ_AFTER, function()
                 try("asking kitty for its selection", d.kitty_selection, pid, function(text)
-                    remember(text, pid, n)
+                    if on then
+                        remember(text, pid, n)
+                    end
                 end)
             end)
             return
@@ -325,7 +354,7 @@ function M.new(hs, d)
         -- iTerm2 copies the selection to the clipboard as the button comes
         -- up, after this.
         local count = bundle == middlepaste.ITERM and try("reading the clipboard's count", hs.pasteboard.changeCount)
-        hs.timer.doAfter(middlepaste.READ_AFTER, function()
+        after(middlepaste.READ_AFTER, function()
             local text = try("reading the selection", selected_in, focused)
             if not middlepaste.usable(text) and count and count ~= hs.pasteboard.changeCount() then
                 text = try("reading iTerm2's copy", hs.pasteboard.readString)
@@ -356,7 +385,7 @@ function M.new(hs, d)
             end
             -- Once this event is done with, so the clicks can't cross.
             local win = how == "keys" and d.window_id and try("reading the window under the pointer", d.window_id, x, y)
-            hs.timer.doAfter(0, function()
+            after(0, function()
                 if how == "kitty" then
                     paste_kitty(text, x, y)
                 else
@@ -378,7 +407,7 @@ function M.new(hs, d)
         end
         -- Once this event is done with, so the clicks can't cross.
         local win = d.window_id and try("reading the window under the pointer", d.window_id, x, y)
-        hs.timer.doAfter(0, function()
+        after(0, function()
             paste(text, x, y, pid, win)
         end)
         return true
@@ -403,6 +432,7 @@ function M.new(hs, d)
     -- Stop, putting the clipboard back now if a paste is under way.
     function self.stop()
         on, remembered, lending = false, nil, false
+        cancel_pending()
         if restore_timer then
             restore_timer:stop()
         end

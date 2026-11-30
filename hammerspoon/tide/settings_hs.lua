@@ -422,6 +422,7 @@ function M.new(tide)
     local self = {}
     local page = build()
     local view
+    local loaded = false
     -- The section to show once the page has loaded, or nil.
     local wanted
 
@@ -487,7 +488,7 @@ function M.new(tide)
     end
 
     local function push()
-        if not view then
+        if not (view and loaded) then
             return
         end
         local granted
@@ -658,7 +659,7 @@ function M.new(tide)
     -- "layouts", "workspaces", "startup", "clipboard", "muted", "floating",
     -- and the rest.
     local function reveal(id)
-        if not (view and id) then
+        if not (view and loaded and id) then
             return
         end
         view:evaluateJavaScript("tide.reveal(" .. hs.json.encode({ id }):sub(2, -2) .. ")", function(_, err)
@@ -684,7 +685,7 @@ function M.new(tide)
     -- The Sound page alone, as the bar sees a device, a volume or a mute
     -- change, so it follows the volume keys while it's open.
     function self.sound_changed()
-        if not view then
+        if not (view and loaded) then
             return
         end
         view:evaluateJavaScript("tide.sound(" .. hs.json.encode(sound_state()) .. ")", function(_, err)
@@ -696,7 +697,7 @@ function M.new(tide)
 
     -- The Displays page alone.
     function self.displays_changed()
-        if not view then
+        if not (view and loaded) then
             return
         end
         view:evaluateJavaScript("tide.displays(" .. hs.json.encode(displays_state()) .. ")", function(_, err)
@@ -708,7 +709,7 @@ function M.new(tide)
 
     -- Appearance's light or dark alone, as it changes.
     function self.theme_changed()
-        if not view or not tide.theme then
+        if not (view and loaded and tide.theme) then
             return
         end
         view:evaluateJavaScript("tide.theme(" .. hs.json.encode(tide.theme.state()) .. ")", function(_, err)
@@ -720,7 +721,7 @@ function M.new(tide)
 
     -- The Keyboard page's input sources alone.
     function self.sources_changed()
-        if not view then
+        if not (view and loaded) then
             return
         end
         view:evaluateJavaScript("tide.inputSources(" .. hs.json.encode(sources_state()) .. ")", function(_, err)
@@ -738,7 +739,7 @@ function M.new(tide)
 
     -- The Network and Power pages alone, as the bar sees them change.
     function self.netpower_changed()
-        if not view then
+        if not (view and loaded) then
             return
         end
         view:evaluateJavaScript("tide.netpower(" .. hs.json.encode(netpower_state()) .. ")", function(_, err)
@@ -750,7 +751,7 @@ function M.new(tide)
 
     -- The Bluetooth page alone.
     function self.bluetooth_changed()
-        if not view then
+        if not (view and loaded) then
             return
         end
         view:evaluateJavaScript("tide.bluetooth(" .. hs.json.encode(bt.state()) .. ")", function(_, err)
@@ -763,7 +764,7 @@ function M.new(tide)
     -- The checklist alone, so coming back to the window doesn't redraw the
     -- rest of it.
     local function setup_changed()
-        if not view then
+        if not (view and loaded) then
             return
         end
         view:evaluateJavaScript("tide.setup(" .. M.encode_setup(tide) .. ")", function(_, err)
@@ -774,7 +775,7 @@ function M.new(tide)
     end
 
     local function answer(call, value)
-        if not view then
+        if not (view and loaded) then
             return
         end
         view:evaluateJavaScript(call .. "(" .. hs.json.encode(value) .. ")", function(_, err)
@@ -1108,7 +1109,7 @@ function M.new(tide)
     -- The clipboard history changed: its count, alone, so a copy made while
     -- you're editing another section doesn't redraw it.
     function self.clipboard_changed()
-        if not (view and tide.picker) then
+        if not (view and loaded and tide.picker) then
             return
         end
         view:evaluateJavaScript("tide.count(" .. math.tointeger(#tide.picker.history.items) .. ")", function(_, err)
@@ -1120,7 +1121,7 @@ function M.new(tide)
 
     -- Fill in the Floating section's fields (floating.prefill).
     local function fill_in(fill)
-        if not (view and fill) then
+        if not (view and loaded and fill) then
             return
         end
         view:evaluateJavaScript("tide.floatingFill(" .. M.encode_fill(fill) .. ")", function(_, err)
@@ -1144,6 +1145,11 @@ function M.new(tide)
             if w then
                 w:focus()
             end
+            if not loaded then
+                wanted = section
+                wanted_fill = fill
+                return
+            end
             -- Floating now may have changed since it drew.
             push()
             if section then
@@ -1159,6 +1165,7 @@ function M.new(tide)
             fill_in(fill)
             return
         end
+        loaded = false
         wanted = section
         wanted_fill = fill
         local s = tide.wm:screen_by_uuid(tide.wm:current_screen())
@@ -1182,6 +1189,7 @@ function M.new(tide)
         view:allowTextEntry(true)
         view:navigationCallback(function(action)
             if action == "didFinishNavigation" then
+                loaded = true
                 -- Read once there's a page to draw them on.
                 bt.watch(true)
                 np.watch(true)
@@ -1202,6 +1210,7 @@ function M.new(tide)
                     tide.wallpaper.gallery_closed()
                 end
                 tide.wm:own_window("settings", nil)
+                loaded = false
                 view = nil
                 bt.watch(false)
                 np.watch(false)

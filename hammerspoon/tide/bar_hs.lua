@@ -922,14 +922,27 @@ function M.new(tide)
     end
 
     -- Runs a helper without waiting, calling done(code, out, err).
+    -- Retain each task until it finishes: Hammerspoon stops a GC'd hs.task
+    -- without calling its callback, which would leave Bluetooth/DDC wedged.
+    local running_tasks = {}
     local function run_task(path, args, done)
-        local ok, task = pcall(hs.task.new, path, function(code, out, err)
+        local task
+        local ok, res = pcall(hs.task.new, path, function(code, out, err)
+            if task then
+                running_tasks[task] = nil
+            end
             done(code, out, err)
         end, args)
         if not ok then
-            return false, tostring(task)
+            return false, tostring(res)
         end
-        if not task or not task:start() then
+        task = res
+        if not task then
+            return false, "hs.task couldn't run " .. path
+        end
+        running_tasks[task] = true
+        if not task:start() then
+            running_tasks[task] = nil
             return false, "hs.task couldn't run " .. path
         end
         return true

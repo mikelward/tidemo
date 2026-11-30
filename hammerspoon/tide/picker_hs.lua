@@ -266,23 +266,27 @@ function M.new(tide)
         end
         tide.wm:hold("picker", true)
         target = hs.application.frontmostApplication()
-        open_keys = {
-            hs.hotkey.bind({}, "tab", function()
-                set_tab(picker.next_tab(tab))
-            end),
-            hs.hotkey.bind({ "shift" }, "tab", function()
-                set_tab(picker.next_tab(tab, true))
-            end),
-            hs.hotkey.bind({ "shift" }, "forwarddelete", function()
-                local row = chooser:selectedRowContents()
-                if tab == "clipboard" and row and row.copy then
-                    if picker.forget(self.history, row.copy) and tide.on_clipboard then
-                        tide.on_clipboard()
-                    end
-                    chooser:choices(choices(chooser:query()))
+        open_keys = {}
+        local function add_key(k)
+            if k then
+                open_keys[#open_keys + 1] = k
+            end
+        end
+        add_key(hs.hotkey.bind({}, "tab", function()
+            set_tab(picker.next_tab(tab))
+        end))
+        add_key(hs.hotkey.bind({ "shift" }, "tab", function()
+            set_tab(picker.next_tab(tab, true))
+        end))
+        add_key(hs.hotkey.bind({ "shift" }, "forwarddelete", function()
+            local row = chooser:selectedRowContents()
+            if tab == "clipboard" and row and row.copy then
+                if picker.forget(self.history, row.copy) and tide.on_clipboard then
+                    tide.on_clipboard()
                 end
-            end),
-        }
+                chooser:choices(choices(chooser:query()))
+            end
+        end))
         chooser:query("")
         set_tab(t)
         chooser:show()
