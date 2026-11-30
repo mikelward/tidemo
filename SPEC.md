@@ -3812,8 +3812,10 @@ Each one names a workaround, or says there is none.
     macOS 26)*.
   - A browser's body leads with its site, `mail.google.com`, so a
     browser's mark goes to its window whose front tab is on that site, as
-    the switcher last saw it (§9), else to its last-used window, and
-    muting the site (below) silences it.
+    the switcher last saw it (§9), else it pins at notification time to a
+    hidden window of the app (or an unfocused one, else its last-used
+    window) so switching workspaces does not move the mark, and muting the
+    site (below) silences it.
   - A notification from the app you're in, or the site in front, isn't
     marked.
   - A banner a Focus hides never shows, so it marks nothing. Nor does one
@@ -3828,8 +3830,10 @@ Each one names a workaround, or says there is none.
   reads titles, for matching windows after a restart, and clears the
   focused window's marks.
 - **A mark clears** when you focus the window or app, as on tide for Linux
-  (tide for Linux §14.4). A browser notification's mark clears only on a window whose
-  front tab is on its site, so reading Chat doesn't clear Mail's.
+  (tide for Linux §14.4). A browser notification's mark clears on a window
+  whose front tab is on its site, or when you explicitly focus its pinned
+  window while that window's front tab isn't known, so reading Chat
+  doesn't clear Mail's.
 - **Where it shows:** the app icon of each marked window on its
   workspace's chip in the bar, which a click focuses (§8); the chip's
   attention color; the `!` on the menu bar item's name; and `Super+A`'s

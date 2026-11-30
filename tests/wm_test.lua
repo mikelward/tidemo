@@ -1711,4 +1711,45 @@ t.test("with no display, a saved window, send and toggle_float wait for one", fu
     t.eq(wm.windows[2].floating, false)
 end)
 
+t.test("a browser site notification stays pinned and does not teleport to other workspaces running the same browser", function()
+    local a = fake.new()
+    a.add(1, { app = "com.google.Chrome", title = "Docs" })
+    a.add(2, { app = "com.google.Chrome", title = "Mail" })
+    a.add(3, { app = "com.google.Chrome", title = "GitHub" })
+    local wm = wm_mod.new(a)
+    wm:sync()
+    wm:send(2, "re")
+    wm:send(3, "oc")
+    a.focus_ = 1
+    wm:focused(1)
+
+    -- Chrome sends a notification for mail.google.com, whose host isn't in tab_hosts yet.
+    wm:notified("com.google.Chrome", "mail.google.com")
+    -- Must prefer a hidden Chrome window (2 on re or 3 on oc), not the focused window 1 on in.
+    local initial = wm:attention_windows()
+    t.eq(#initial, 1)
+    t.eq(initial[1] ~= 1, true, "must not mark the focused window when a hidden window exists")
+    local pinned_id = initial[1]
+    local other_ws = wm.windows[pinned_id].ws == "re" and "oc" or "re"
+    local other_id = other_ws == "re" and 2 or 3
+
+    -- Switching to another workspace running Chrome must NOT teleport the urgent mark there!
+    wm:show(other_ws)
+    a.focus_ = other_id
+    wm:focused(other_id)
+    t.eq(wm:attention_windows(), { pinned_id }, "urgent icon must stay pinned to its original window")
+
+    -- An unchosen macOS focus bounce to the parked pinned window must not clear its mark.
+    wm:act("minimize")
+    a.focus_ = pinned_id
+    wm:focused(pinned_id)
+    t.eq(wm:attention_windows(), { pinned_id }, "unchosen focus bounce to parked pinned window keeps mark")
+
+    -- Focusing the pinned window on its shown workspace clears the mark.
+    wm:show(wm.windows[pinned_id].ws)
+    a.focus_ = pinned_id
+    wm:focused(pinned_id)
+    t.eq(wm:attention_windows(), {}, "focusing the pinned window clears the mark")
+end)
+
 t.done("wm")

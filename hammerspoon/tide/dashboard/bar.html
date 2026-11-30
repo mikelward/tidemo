@@ -82,9 +82,10 @@ body {
    inside the 1px border, and at least 28px wide. An occupied chip sits on
    tide's surface, the current one on its accent; an empty one has no fill
    and a faint name; one shown on another display is ringed in the accent;
-   one wanting attention is tinted and ringed amber, over the current one's
-   fill too. The colors are tide's palette's (theme/palette.json), which
-   `make check-tide` compares. */
+   one wanting attention is tinted and ringed amber, while the current one
+   keeps its accent fill inside an outer amber ring separated by a gap. The
+   colors are tide's palette's (theme/palette.json), which `make check-tide`
+   compares. */
 :root {
   --chip-surface: #ffffff;
   --chip-current: #3584e4;
@@ -150,6 +151,12 @@ nav button.urgent {
   background: var(--chip-urgent-bg);
   border-color: var(--chip-urgent-ring);
   color: var(--chip-urgent);
+}
+nav button.current.urgent {
+  background: var(--chip-current);
+  border-color: var(--chip-urgent-ring);
+  color: var(--chip-on-current);
+  box-shadow: inset 0 0 0 1.5px var(--bg), 0 0 0 1px var(--chip-urgent-ring);
 }
 /* A window icon's click target is the chip's full height and halfway to
    its neighbors (the chip's gap is 3px), from padding the margin takes back,

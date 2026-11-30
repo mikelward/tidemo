@@ -286,7 +286,7 @@ local CHIPS_JS = [==[
   is("empty's fill", style(chips.empty).backgroundColor, "rgba(0, 0, 0, 0)");
   is("occupied's fill", style(chips.occupied).backgroundColor, color("--chip-surface"));
   is("current's fill", style(chips.current).backgroundColor, color("--chip-current"));
-  is("urgent current's fill", style(chips.urgent).backgroundColor, color("--chip-urgent-bg"));
+  is("urgent current's fill", style(chips.urgent).backgroundColor, color("--chip-current"));
   is("urgent current's ring", style(chips.urgent).borderTopColor, color("--chip-urgent-ring"));
   const occupied = style(chips.occupied).backgroundColor;
   nav.remove();
