@@ -312,13 +312,12 @@ function renderWorkspaces(nav, workspaces, appIcons = {}) {
     const wins = w.wins || [];
     (w.apps || []).forEach((app, i) => {
       const url = appIcons[app];
-      let icon;
+      const icon = el("span", url ? "app" : "app none");
       if (url) {
-        icon = el("img", "app");
-        icon.src = url;
-        icon.alt = "";
-      } else {
-        icon = el("span", "app none");
+        const img = el("img");
+        img.src = url;
+        img.alt = "";
+        icon.append(img);
       }
       if (wins[i] !== undefined) {
         icon.className += " win";
@@ -331,6 +330,11 @@ function renderWorkspaces(nav, workspaces, appIcons = {}) {
       b.append(icon);
     });
     if (w.more > 0) b.append(el("span", "more", `+${w.more}`));
+    if (w.urgent && (!w.apps || w.apps.length === 0)) {
+      const dot = el("span", "urgent-dot");
+      dot.setAttribute("aria-hidden", "true");
+      b.append(dot);
+    }
     // A field tide left out is false: toggle(name, undefined) would flip it.
     for (const k of ["current", "occupied", "urgent"]) b.classList.toggle(k, !!w[k]);
     b.addEventListener("click", () => send({ show: w.n }));

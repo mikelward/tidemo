@@ -82,10 +82,10 @@ body {
    inside the 1px border, and at least 28px wide. An occupied chip sits on
    tide's surface, the current one on its accent; an empty one has no fill
    and a faint name; one shown on another display is ringed in the accent;
-   one wanting attention is tinted and ringed amber, while the current one
-   keeps its accent fill inside an outer amber ring separated by a gap. The
-   colors are tide's palette's (theme/palette.json), which `make check-tide`
-   compares. */
+   one wanting attention keeps its normal chip (lifting an empty one to
+   surface) and shows each marked window's 16px icon in a 2px amber ring, or
+   an inline 6px amber dot when it has no icons. The colors are tide's
+   palette's (theme/palette.json), which `make check-tide` compares. */
 :root {
   --chip-surface: #ffffff;
   --chip-current: #3584e4;
@@ -120,23 +120,27 @@ body {
     --danger: #ff7b63;
   }
 }
-/* A chip's window icons follow its number. */
+/* A chip's window icons follow its name. */
 nav button {
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 3px;
+  gap: 5px;
   min-width: 28px;
   padding: 0 6px;
   border-radius: 7px;
   color: var(--chip-faint);
   font-weight: 600;
 }
+nav button:has(.app):not(:has(.more)) {
+  padding-right: 4px;
+}
 nav button:not(.occupied):not(.current):not(.urgent) {
   min-width: 24px;
   padding: 0 3px;
 }
-nav button.occupied {
+nav button.occupied,
+nav button.urgent {
   background: var(--chip-surface);
   color: var(--fg);
 }
@@ -147,37 +151,60 @@ nav button.current {
   background: var(--chip-current);
   color: var(--chip-on-current);
 }
-nav button.urgent {
-  background: var(--chip-urgent-bg);
-  border-color: var(--chip-urgent-ring);
-  color: var(--chip-urgent);
-}
-nav button.current.urgent {
-  background: var(--chip-current);
-  border-color: var(--chip-urgent-ring);
-  color: var(--chip-on-current);
-  box-shadow: inset 0 0 0 1.5px var(--bg), 0 0 0 1px var(--chip-urgent-ring);
-}
-/* A window icon's click target is the chip's full height and halfway to
-   its neighbors (the chip's gap is 3px), from padding the margin takes back,
-   so a click just beside the icon still focuses the window. */
+/* Each attention icon stays full 16x16 inside its 2px amber ring (20x20
+   outer). Its ::before expands the click target to the chip's full 26px
+   height and halfway across the 5px gap to its neighbors, so a click just
+   beside or above the icon still focuses its window (SPEC.md §8). */
 nav button .app {
-  box-sizing: content-box;
+  position: relative;
+  z-index: 0;
+  box-sizing: border-box;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: 2px solid var(--chip-urgent-ring);
+  border-radius: 6px;
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+nav button .app img {
   width: 16px;
   height: 16px;
-  padding: 4px 1.5px;
-  margin: -4px -1.5px;
+  display: block;
+  border-radius: 4px;
+}
+nav button .app::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  top: -5px;
+  bottom: -5px;
+  left: -4.5px;
+  right: -4.5px;
+  border-radius: 6px;
 }
 nav button .app.none {
-  background: var(--muted);
-  /* The square is the content box, its corners 4px once the padding's
-     taken off. */
+  background: color-mix(in srgb, var(--muted) 40%, transparent);
   background-clip: content-box;
-  border-radius: 5.5px / 8px;
-  opacity: 0.4;
 }
 nav button .more {
   font-size: 0.85em;
+  color: var(--chip-urgent);
+}
+nav button.current .more {
+  color: var(--chip-on-current);
+}
+nav button .urgent-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--chip-urgent-ring);
+  flex: none;
+}
+nav button.current .urgent-dot {
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.25);
 }
 /* Each item's click target: a box under its content (so a window icon in a
    chip stays its own target) reaching as far as bar.js's --reach-* say, to
@@ -273,16 +300,9 @@ nav > button:has(.app.hover)::after,
 nav > button:has(.app.win:hover)::after {
   background: none;
 }
-nav button img.app.win {
-  border-radius: 4px;
-}
-nav button img.app.win.hover,
-nav button img.app.win:hover {
+nav button .app.win.hover::before,
+nav button .app.win:hover::before {
   background: var(--hover);
-}
-nav button .app.none.win.hover,
-nav button .app.none.win:hover {
-  background: linear-gradient(var(--muted), var(--muted)) content-box, var(--hover);
 }
 /* Held to the room between the two sides by bar.js, one line. */
 #title-text {

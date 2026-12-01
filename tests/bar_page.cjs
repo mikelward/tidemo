@@ -184,10 +184,11 @@ for (const e of [...chips, ...ids.icons.children]) assert.ok(e.attrs.title === u
 const parts = chips[3].children;
 assert.deepStrictEqual(
   parts.map((c) => c.tag + "." + c.className),
-  ["span.n", "img.app win", "img.app win", "img.app win", "span.app none win", "span.app none win", "span.more"],
+  ["span.n", "span.app win", "span.app win", "span.app win", "span.app none win", "span.app none win", "span.more"],
 );
-assert.strictEqual(parts[1].src, "data:image/png;base64,QQ==");
-assert.strictEqual(parts[3].src, parts[1].src, "one icon per window, so an app's second window repeats it");
+assert.strictEqual(parts[1].children[0].tag, "img");
+assert.strictEqual(parts[1].children[0].src, "data:image/png;base64,QQ==");
+assert.strictEqual(parts[3].children[0].src, parts[1].children[0].src, "one icon per window, so an app's second window repeats it");
 assert.strictEqual(parts[6].textContent, "+2");
 assert.strictEqual(chips[0].children.length, 1, "an empty chip is its name alone");
 assert.ok(chips[1].classList.contains("current"));
@@ -676,6 +677,13 @@ sandbox.tide.update({ uuid: "B", workspaces: [{ n: 4, occupied: true }], title: 
 const only = ids.workspaces.children[0];
 assert.ok(only.classList.contains("occupied"));
 for (const k of ["current", "urgent"]) assert.ok(!only.classList.contains(k), `not ${k}`);
+// An urgent chip without icons gets an inline amber dot fallback.
+sandbox.tide.update({ uuid: "B", workspaces: [{ n: "in", occupied: true, urgent: true }], title: "", icons: {} });
+assert.deepStrictEqual(
+  ids.workspaces.children[0].children.map((c) => c.tag + "." + c.className),
+  ["span.n", "span.urgent-dot"],
+  "an urgent chip without icons renders the inline urgent dot",
+);
 // Nor a microphone that's only said not to be muted come out muted.
 sandbox.tide.update({ uuid: "B", workspaces: ws, title: "", icons: { mic: { muted: false } } });
 const mic = ids.icons.children[0];

@@ -253,11 +253,12 @@ local function check_bar_targets(after)
 end
 
 -- The chips as WebKit draws them (bar.html, as tide's are): on a hidden
--- strip of chips, 7px corners on each, no fill on an empty one, and an
--- occupied, current and urgent one each in its color, the urgent one amber
--- even when it's the current one too. Each color is the page's own
--- --chip-* property, which `make check-tide` compares with tide's palette.
--- Gives back JSON: what's wrong, and the occupied fill.
+-- strip of chips, 7px corners on each, no fill on an empty one, occupied
+-- and current in their own colors, urgent keeping its normal fill (lifting
+-- empty to surface), and each attention icon ringed in a 2px amber border.
+-- Each color is the page's own --chip-* property, which `make check-tide`
+-- compares with tide's palette. Gives back JSON: what's wrong, and the
+-- occupied fill.
 local CHIPS_JS = [==[
 (() => {
   const nav = document.createElement("nav");
@@ -268,14 +269,25 @@ local CHIPS_JS = [==[
     probe.style.backgroundColor = `var(${v})`;
     return getComputedStyle(probe).backgroundColor;
   };
-  const chip = (cls) => {
+  const chip = (cls, withApp) => {
     const b = document.createElement("button");
     b.className = cls;
     b.textContent = "in";
+    if (withApp) {
+      const icon = document.createElement("span");
+      icon.className = "app none";
+      b.append(icon);
+    }
     nav.append(b);
     return b;
   };
-  const chips = { empty: chip(""), occupied: chip("occupied"), current: chip("current occupied"), urgent: chip("current occupied urgent") };
+  const chips = {
+    empty: chip(""),
+    occupied: chip("occupied"),
+    current: chip("current occupied"),
+    urgentEmpty: chip("urgent", true),
+    urgent: chip("current occupied urgent", true),
+  };
   document.body.append(nav);
   const bad = [];
   const is = (what, got, want) => {
@@ -286,8 +298,15 @@ local CHIPS_JS = [==[
   is("empty's fill", style(chips.empty).backgroundColor, "rgba(0, 0, 0, 0)");
   is("occupied's fill", style(chips.occupied).backgroundColor, color("--chip-surface"));
   is("current's fill", style(chips.current).backgroundColor, color("--chip-current"));
+  is("urgent empty's fill", style(chips.urgentEmpty).backgroundColor, color("--chip-surface"));
   is("urgent current's fill", style(chips.urgent).backgroundColor, color("--chip-current"));
-  is("urgent current's ring", style(chips.urgent).borderTopColor, color("--chip-urgent-ring"));
+  const icon = chips.urgent.querySelector(".app");
+  const iconStyle = style(icon);
+  is("urgent icon's ring", iconStyle.borderTopColor, color("--chip-urgent-ring"));
+  is("urgent icon's ring width", iconStyle.borderTopWidth, "2px");
+  const hitStyle = getComputedStyle(icon, "::before");
+  is("urgent icon's vertical target", hitStyle.top, "-5px");
+  is("urgent icon's horizontal target", hitStyle.left, "-4.5px");
   const occupied = style(chips.occupied).backgroundColor;
   nav.remove();
   return JSON.stringify({ bad, occupied });

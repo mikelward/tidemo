@@ -12,6 +12,9 @@ M.MARGIN = 12
 -- A chip's padding either side of its name, and the gap between chips.
 M.PAD = 7
 M.GAP = 2
+-- The inline amber dot drawn beside an urgent workspace's name.
+M.DOT = 6
+M.DOT_GAP = 5
 -- The name's size, as the menu bar's own (13 pt).
 M.TEXT_SIZE = 13
 -- Without a notch, how far across the menu bar the names may reach: the
@@ -23,26 +26,36 @@ M.PLAIN_REACH = 0.62
 M.NOTCH_GUESS = 200
 
 -- The chips for `ws`, the workspaces in bar order, each { name, here,
--- occupied, urgent }: each one's label, cut as the bar cuts names, and its
--- look: "here", "urgent", "occupied" or "empty".
+-- occupied, urgent }: each one's label, cut as the bar cuts names, its
+-- text look ("here", "occupied" or "empty", lifting an empty urgent one to
+-- "occupied"), and whether it shows the inline amber urgent dot.
 function M.chips(ws)
     local out = {}
     for _, w in ipairs(ws or {}) do
-        local look = (w.urgent and "urgent") or (w.here and "here") or (w.occupied and "occupied") or "empty"
-        out[#out + 1] = { name = w.name, label = bar.short(w.name), look = look, here = w.here or false }
+        local urgent = w.urgent or false
+        local look = (w.here and "here") or ((w.occupied or urgent) and "occupied") or "empty"
+        out[#out + 1] = {
+            name = w.name,
+            label = bar.short(w.name),
+            look = look,
+            here = w.here or false,
+            urgent = urgent,
+        }
     end
     return out
 end
 
 -- Each chip's x and width, from the left of the strip, for label widths
--- `widths` (as macOS measures them), and the whole strip's width.
-function M.layout(widths)
+-- `widths` (as macOS measures them), optional `chips` (whose urgent ones
+-- reserve room for the inline dot), and the whole strip's width.
+function M.layout(widths, chips)
     local boxes, x = {}, 0
     for i, w in ipairs(widths) do
         if i > 1 then
             x = x + M.GAP
         end
-        boxes[i] = { x = x, w = w + 2 * M.PAD }
+        local dot = chips and chips[i] and chips[i].urgent and (M.DOT_GAP + M.DOT) or 0
+        boxes[i] = { x = x, w = w + dot + 2 * M.PAD }
         x = x + boxes[i].w
     end
     return boxes, x
