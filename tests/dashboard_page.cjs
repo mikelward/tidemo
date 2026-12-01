@@ -87,6 +87,9 @@ assert.strictEqual(chips.map((b) => b.textContent).join("|"), "in|web|ABC-123 fi
 assert.strictEqual(chips[2].title, "ABC-123 fix the login page", "the whole name on hover");
 assert.ok(chips[1].classList.contains("current"));
 assert.ok(chips[2].classList.contains("urgent"));
+assert.strictEqual(chips[1].children.length, 0, "non-urgent chip has no urgent dot");
+assert.strictEqual(chips[2].children.length, 1, "urgent chip has inline urgent dot");
+assert.strictEqual(chips[2].children[0].className, "urgent-dot");
 assert.strictEqual(ids.title.textContent, "Chat (1)");
 assert.ok(ids.clocks.children.length >= 1, "the clocks row");
 assert.ok(ids["clock-detail"].children.some((c) => c.className === "calendar"), "the calendar");

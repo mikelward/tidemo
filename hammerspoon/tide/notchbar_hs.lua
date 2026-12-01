@@ -151,7 +151,7 @@ function M.new(tide, changed)
         -- Nothing new to draw, every two seconds (init.lua's poll).
         local parts = { frame.x, frame.y, frame.w, frame.h, look.here.white }
         for _, chip in ipairs(chips) do
-            parts[#parts + 1] = chip.label .. "/" .. chip.look .. (chip.here and "/1" or "/0")
+            parts[#parts + 1] = chip.label .. "/" .. chip.look .. (chip.here and "/1" or "/0") .. (chip.urgent and "/u" or "")
         end
         local key = table.concat(parts, "|")
         if c.key == key and c.shown then
@@ -179,11 +179,25 @@ function M.new(tide, changed)
             end
             local text = hs.styledtext.new(chip.label, { font = font(chip.here), color = look[chip.look] })
             local size = hs.drawing.getTextDrawingSize(text)
+            local dot_room = chip.urgent and (notchbar.DOT_GAP + notchbar.DOT) or 0
             els[#els + 1] = {
                 type = "text",
                 text = text,
-                frame = { x = b.x + notchbar.PAD, y = (frame.h - size.h) / 2, w = b.w - notchbar.PAD + 2, h = size.h + 2 },
+                frame = { x = b.x + notchbar.PAD, y = (frame.h - size.h) / 2, w = b.w - notchbar.PAD - dot_room + 2, h = size.h + 2 },
             }
+            if chip.urgent then
+                els[#els + 1] = {
+                    type = "circle",
+                    action = "fill",
+                    fillColor = look.urgent,
+                    frame = {
+                        x = b.x + b.w - notchbar.PAD - notchbar.DOT,
+                        y = (frame.h - notchbar.DOT) / 2,
+                        w = notchbar.DOT,
+                        h = notchbar.DOT,
+                    },
+                }
+            end
         end
         c.canvas:replaceElements(els)
         if not c.shown then
@@ -204,7 +218,7 @@ function M.new(tide, changed)
             local size = hs.drawing.getTextDrawingSize(hs.styledtext.new(chip.label, { font = font(chip.here) }))
             widths[i] = math.ceil(size.w)
         end
-        local boxes, w = notchbar.layout(widths)
+        local boxes, w = notchbar.layout(widths, chips)
         local menus_end = notchbar.menus_end(menu_frames(), screens)
         local outcomes, present = {}, {}
         for _, s in ipairs(screens) do

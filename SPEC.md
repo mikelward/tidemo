@@ -2429,9 +2429,10 @@ stock keys:
     - **Drawn as the menu bar draws,** at 13 pt, as tall as the menu bar,
       in an `hs.canvas` per display at the bar's level over a shown menu
       bar (`bar.level`). The current one is semibold on a faint pill, an
-      empty one faint, and one wanting attention amber. Names are cut at
-      16 characters as on the bar. A click on one switches to it
-      (`notchbar.hit`); the canvas never takes focus.
+      empty one faint, and one wanting attention keeps its normal text with
+      a 6 pt inline amber dot beside it (lifting an empty one from faint).
+      Names are cut at 16 characters as on the bar. A click on one switches
+      to it (`notchbar.hit`); the canvas never takes focus.
     - **Where the notch is:** NSScreen's `auxiliaryTopLeftArea` and
       `auxiliaryTopRightArea` (macOS 12 and later) give the menu bar's
       room either side of it, read through JXA when the displays change
@@ -2491,8 +2492,10 @@ stock keys:
     `shell/Workspaces.qml`): 26 px tall, 7 px corners, the name semibold; an
     occupied chip on tide for Linux's surface color, the current one filled with its
     accent, an empty one bare with a faint name, one on another display
-    ringed in the accent, and one wanting attention tinted and ringed amber,
-    the current one's too. The colors are tide for Linux's palette's, light and dark,
+    ringed in the accent, and one wanting attention keeping its normal chip
+    (lifting an empty one to the surface color) with each marked window's
+    16 px app icon in a 2 px amber ring, or an inline 6 px amber dot when it
+    has no icons. The colors are tide for Linux's palette's, light and dark,
     and `make check-tide` compares them; CI's smoke test checks the chips
     as Hammerspoon's WebKit draws them, light and dark. Every display shows the same
     workspace, so every bar marks the same one current. A long
@@ -3834,10 +3837,10 @@ Each one names a workaround, or says there is none.
   whose front tab is on its site, or when you explicitly focus its pinned
   window while that window's front tab isn't known, so reading Chat
   doesn't clear Mail's.
-- **Where it shows:** the app icon of each marked window on its
-  workspace's chip in the bar, which a click focuses (§8); the chip's
-  attention color; the `!` on the menu bar item's name; and `Super+A`'s
-  list.
+- **Where it shows:** the app icon of each marked window in a 2 px amber
+  ring on its workspace's chip in the bar, which a click focuses (§8), or
+  an inline amber dot on icon-less chips; the `!` on the menu bar item's
+  name; and `Super+A`'s list.
 - **The list covers every workspace,** most recent first. With nothing
   waiting, it says so.
 - **Go to the next window wanting attention** (`next_attention`) goes
@@ -3859,7 +3862,7 @@ Each one names a workaround, or says there is none.
     (§9) reads which tab is in front, and that's remembered per window
     until the next time the switcher opens. A host matches exactly,
     ignoring case: `site:chat.google.com` isn't `mail.google.com`.
-  - **A muted app or site gets no mark:** no icon or attention color on
+  - **A muted app or site gets no mark:** no ringed icon or urgent dot on
     its workspace's chip (§8), no `!` on the menu bar item, no row in the
     Attention tab, and `Super+A` passes over it. Muting clears the marks
     it now covers.

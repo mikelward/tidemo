@@ -31,6 +31,12 @@ function renderWorkspaces(nav, workspaces) {
     b.type = "button";
     b.title = String(w.n);
     b.textContent = shortName(w.n);
+    if (w.urgent) {
+      const dot = document.createElement("span");
+      dot.className = "urgent-dot";
+      dot.setAttribute("aria-hidden", "true");
+      b.append(dot);
+    }
     // A field tide left out is false: toggle(name, undefined) would flip it.
     for (const k of ["current", "occupied", "urgent"]) b.classList.toggle(k, !!w[k]);
     b.addEventListener("click", () => send({ show: w.n }));

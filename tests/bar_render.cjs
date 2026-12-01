@@ -101,6 +101,52 @@ const clockFiles = [{ path: "clocks.json", text: JSON.stringify({ clocks: ["Amer
     });
     assert.ok(hit > 4, `the clocks' click target reaches the bar's edge (${hit}px)`);
     assert.ok(lit <= 4, `but their hover stops by their cell (${lit}px)`);
+
+    // An attention icon's expanded ::before target spans the chip's full height
+    // and halfway across the 5px gap to its neighbors, focusing the window.
+    await tab.evaluate(() => {
+      window.__sent = [];
+      window.webkit = { messageHandlers: { tide: { postMessage: (m) => window.__sent.push(m) } } };
+    });
+    const iconSvg = "data:image/svg+xml," + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><rect width="16" height="16" fill="#2f7de1"/></svg>');
+    await update({
+      uuid: "A",
+      workspaces: [{ n: "in", occupied: true, current: true, urgent: true, apps: ["com.a", "com.b"], wins: [11, 22] }],
+      app_icons: { "com.a": iconSvg },
+      title: "",
+      icons: {},
+      clockFiles,
+    });
+    const targets = await tab.evaluate(() => {
+      const [first, second] = document.querySelectorAll("#workspaces button .app.win");
+      const r1 = first.getBoundingClientRect();
+      const r2 = second.getBoundingClientRect();
+      const hitAt = (x, y) => {
+        const el = document.elementFromPoint(x, y);
+        const app = el?.closest(".app.win");
+        return app === first ? 1 : app === second ? 2 : 0;
+      };
+      return {
+        ringW: Math.round(r1.width),
+        ringH: Math.round(r1.height),
+        above: hitAt((r1.left + r1.right) / 2, r1.top - 2),
+        below: hitAt((r1.left + r1.right) / 2, r1.bottom + 2),
+        rightGap: hitAt(r1.right + 2, (r1.top + r1.bottom) / 2),
+        leftGap2: hitAt(r2.left - 2, (r2.top + r2.bottom) / 2),
+        clickX: (r1.left + r1.right) / 2,
+        clickY: r1.top - 2,
+      };
+    });
+    assert.strictEqual(targets.ringW, 20, "ring box is 20px wide");
+    assert.strictEqual(targets.ringH, 20, "ring box is 20px tall");
+    assert.strictEqual(targets.above, 1, "2px above ring hits icon 1");
+    assert.strictEqual(targets.below, 1, "2px below ring hits icon 1");
+    assert.strictEqual(targets.rightGap, 1, "2px into gap hits icon 1");
+    assert.strictEqual(targets.leftGap2, 2, "2px left of icon 2 hits icon 2");
+    await tab.mouse.click(targets.clickX, targets.clickY);
+    const sent = await tab.evaluate(() => window.__sent);
+    assert.deepStrictEqual(sent, [{ uuid: "A", focus: 11 }], "clicking above the ring focuses window 11, not the workspace");
+
     assert.deepStrictEqual(errors, []);
     await context.close();
   } finally {

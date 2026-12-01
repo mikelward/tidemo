@@ -354,20 +354,38 @@ t.test("moving a display vertically re-reads the notch areas", function()
     strip.stop()
 end)
 
-t.test("switching onto or off an urgent workspace redraws its pill", function()
+t.test("switching onto or off an urgent workspace redraws its pill and draws its amber dot", function()
     local w = world()
+    local function count_dots(els)
+        local n = 0
+        for _, el in ipairs(els or {}) do
+            if el.type == "circle" then
+                n = n + 1
+            end
+        end
+        return n
+    end
     w.workspaces = {
         { name = "in", here = true },
         { name = "web", urgent = true },
     }
     w.strip.update()
     t.eq(w.canvases[1].drawn, 1)
+    t.eq(count_dots(w.canvases[1].els), 1, "draws one amber dot for the urgent workspace")
     w.workspaces = {
         { name = "in", occupied = true },
         { name = "web", here = true, urgent = true },
     }
     w.strip.update()
     t.eq(w.canvases[1].drawn, 2, "redraws pill when here changes on an urgent workspace")
+    t.eq(count_dots(w.canvases[1].els), 1, "keeps the amber dot when urgent workspace becomes current")
+    w.workspaces = {
+        { name = "in", occupied = true },
+        { name = "web", here = true, urgent = false },
+    }
+    w.strip.update()
+    t.eq(w.canvases[1].drawn, 3, "redraws when urgent clears")
+    t.eq(count_dots(w.canvases[1].els), 0, "removes the amber dot once urgent clears")
 end)
 
 _G.hs = was
