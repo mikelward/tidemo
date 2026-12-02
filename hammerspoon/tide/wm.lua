@@ -852,6 +852,138 @@ function M:set_workspaces(list, home_apps)
     return true
 end
 
+-- Check whether workspace `from` can be renamed to `to`. Returns the
+-- resolved existing name and trimmed new name, or nil, nil and why not.
+-- Changing only case is allowed; colliding with another workspace (made or
+-- standing, ignoring case) is refused.
+function M:check_rename(from, to)
+    local cur = self:find(from) or self:standing_name(from)
+    if not cur then
+        return nil, nil, string.format('no workspace named "%s"', tostring(from))
+    end
+    local raw = tostring(to or "")
+    if not raw:find("%S") then
+        return nil, nil, "a workspace needs a name"
+    end
+    if raw:find("[\n\r]") then
+        return nil, nil, "a workspace's name is one line"
+    end
+    local cleaned = M.clean_name(raw)
+    if not cleaned then
+        return nil, nil, "a workspace needs a name"
+    end
+    if names.unsafe(cleaned) then
+        return nil, nil, "a workspace's name can't have quotes, backslashes, @ or control characters"
+    end
+    if (utf8.len(cleaned) or #cleaned) > standing_mod.MAX_NAME then
+        return nil, nil, string.format("a workspace's name is at most %d characters", standing_mod.MAX_NAME)
+    end
+    local clash = self:find(cleaned) or self:standing_name(cleaned)
+    if clash and M.fold(clash) ~= M.fold(cur) then
+        return nil, nil, clash .. " already exists"
+    end
+    return cur, cleaned, nil
+end
+
+-- Rename workspace `from` to `to` in place, keeping its bar position,
+-- windows, layout settings, history and workspaceSettings entry. Returns
+-- true, old_name, new_name, changed (or nil, err).
+function M:rename_workspace(from, to)
+    local cur, cleaned, err = self:check_rename(from, to)
+    if err then
+        return nil, err
+    end
+    if cur == cleaned then
+        return true, cur, cleaned, false
+    end
+    local old_fold = M.fold(cur)
+    for i, n in ipairs(self.standing) do
+        if M.fold(n) == old_fold then
+            self.standing[i] = cleaned
+        end
+    end
+    if M.fold(self.home) == old_fold then
+        self.home = cleaned
+    end
+    for i, n in ipairs(self.names) do
+        if n == cur then
+            self.names[i] = cleaned
+        end
+    end
+    if self.workspaces[cur] ~= nil then
+        self.workspaces[cleaned] = self.workspaces[cur]
+        self.workspaces[cur] = nil
+    end
+    if self.current == cur then
+        self.current = cleaned
+    end
+    if self.mru[cur] ~= nil then
+        self.mru[cleaned] = self.mru[cur]
+        self.mru[cur] = nil
+    end
+    for i, n in ipairs(self.ws_history or {}) do
+        if n == cur then
+            self.ws_history[i] = cleaned
+        end
+    end
+    for _, w in pairs(self.windows) do
+        if w.ws == cur then
+            w.ws = cleaned
+        end
+    end
+    for _, g in ipairs(self.gone or {}) do
+        if g.ws == cur then
+            g.ws = cleaned
+        end
+    end
+    for _, d in pairs(self.dropped or {}) do
+        if d.ws == cur then
+            d.ws = cleaned
+        end
+    end
+    for _, s in pairs(self.saved or {}) do
+        if s.ws == cur then
+            s.ws = cleaned
+        end
+    end
+    if self.saved_current == cur then
+        self.saved_current = cleaned
+    end
+    for _, l in ipairs(self.launches or {}) do
+        if l.ws == cur then
+            l.ws = cleaned
+        end
+    end
+    local function migrate_prompt(q)
+        if not q then
+            return
+        end
+        if q.ws == cur then
+            q.ws = cleaned
+        end
+        if q.launch and q.launch.from == cur then
+            q.launch.from = cleaned
+        end
+        if q.rename == cur then
+            q.rename = cleaned
+        end
+    end
+    for _, q in ipairs(self.asking or {}) do
+        migrate_prompt(q)
+    end
+    migrate_prompt(self.prompting)
+    if self.workspace_settings then
+        local moved = standing_mod.rename_settings(self.workspace_settings, cur, cleaned)
+        if moved ~= self.workspace_settings then
+            self.workspace_settings = moved
+        end
+    end
+    self:check_pinned_focus()
+    self:note("workspace", cur .. " -> " .. cleaned, "workspace renamed")
+    self:changed()
+    return true, cur, cleaned, true
+end
+
 -- Make sure a workspace shows, and put every window on a display that's
 -- there (SPEC.md §6.4). At start it's the one that showed last run, else
 -- home. A display that went away hands its windows to the first display
@@ -2619,6 +2751,15 @@ function M:ask_next()
                 end)
                 return
             end
+        elseif q.rename then
+            if (self:find(q.rename) or self:standing_name(q.rename)) and self.ask_rename then
+                self.prompting = q
+                self:hold("prompt", true)
+                self.ask_rename(q.rename, function(name)
+                    self:rename_answer(q, name)
+                end)
+                return
+            end
         elseif self.ask_launch then
             self.prompting = q
             self:hold("prompt", true)
@@ -2765,6 +2906,30 @@ function M:move_answer(q, name)
             self:retile()
             self:focus_window(id, nil, why)
         end
+    end
+    self:ask_next()
+end
+
+-- Queue a rename prompt for workspace `from` alongside the other prompts so
+-- choosing Rename workspace while another prompt is open never clobbers it.
+function M:queue_rename(from, done)
+    if not (from and self.ask_rename) then
+        return
+    end
+    self.asking[#self.asking + 1] = { rename = from, done = done }
+    self:ask_next()
+end
+
+-- The prompt's answer for a rename question `q`: passes the workspace name
+-- (migrated if renamed meanwhile) and typed name to `q.done`; nil (Esc) is
+-- a no-op.
+function M:rename_answer(q, name)
+    if self.prompting ~= q then
+        return
+    end
+    self:asked_done(q)
+    if name and q.done then
+        q.done(q.rename, name)
     end
     self:ask_next()
 end

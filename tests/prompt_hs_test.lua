@@ -43,6 +43,9 @@ local function stub()
                 function c:queryChangedCallback(fn)
                     field.changed = fn
                 end
+                function c:invalidCallback(fn)
+                    field.invalid = fn
+                end
                 function c:show()
                     field.shows = field.shows + 1
                     field.visible = true
@@ -110,7 +113,12 @@ local function stub()
         field.row = field.row + 1
     end
     function s.enter()
-        field.choose(field.rows[field.row].name)
+        local row = field.rows[field.row]
+        if row.valid == false and field.invalid then
+            field.invalid(row)
+            return
+        end
+        field.choose(row.name)
     end
     function s.selected()
         return field.text:sub(field.from + 1, field.to)
@@ -278,6 +286,39 @@ t.test("a row you've moved to stays selected as the title changes", function()
     s.enter()
     t.eq(wm.windows[1].ws, "in", "the window stays on the workspace picked")
     t.eq(wm.current, "in")
+end)
+
+t.test("prompt.rename opens pre-filled and selected, validates live, and passes the new name", function()
+    local s, prompt = setup("Mail")
+    local got
+    prompt.rename("in", function(name)
+        got = name
+    end)
+    t.eq(s.field().text, "in")
+    t.eq(s.selected(), "in", "current name selected so typing replaces it")
+    t.eq(s.field().rows[1].subText, "Unchanged")
+    -- Collision with another standing workspace shows an invalid row and
+    -- Return keeps the prompt open.
+    s.type("re")
+    t.eq(s.field().rows[1].valid, false)
+    t.eq(s.field().rows[1].subText, "re already exists")
+    s.enter()
+    t.eq(s.field().visible, true, "prompt stays open on invalid name")
+    t.eq(got, nil)
+    -- Valid rename shows a valid row and commits on Enter.
+    s.chooser:query("")
+    s.type("home")
+    t.eq(s.field().rows[1].valid, nil)
+    t.eq(s.field().rows[1].subText, "Rename in")
+    s.enter()
+    t.eq(got, "home")
+    -- Canceling passes nil so callers treat Esc as a no-op.
+    local canceled = "unset"
+    prompt.rename("in", function(name)
+        canceled = name
+    end)
+    s.chooser:cancel()
+    t.eq(canceled, nil)
 end)
 
 t.done("prompt_hs")

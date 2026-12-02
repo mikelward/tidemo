@@ -36,8 +36,8 @@ import {
   formatValue, loadInput, shown as shownInput, stepped as steppedInput, withSetting as withInputSetting,
 } from "./tide-input.js";
 import {
-  ASK_LABEL, LISTS, PINNED_HINT, PINNED_LABEL, editedList, editedWorkspace, itemNote, movedItem, withAskForName,
-  withItem, withPinned, withoutItem, withoutPinned, workspaceHeading,
+  ASK_LABEL, LISTS, PINNED_HINT, PINNED_LABEL, editedList, editedWorkspace, itemNote, movedItem, renamedStanding,
+  withAskForName, withItem, withPinned, withoutItem, withoutPinned, workspaceHeading,
 } from "./tide-workspacepage.js";
 import { loadWorkspaceSettings, workspaceSetting } from "./tide-workspacenames.js";
 import {
@@ -122,7 +122,7 @@ function el(tag, text) {
 
 // The icon a button's glyph stands for, drawn in its place as tide's
 // panel draws one (settings.html's [data-icon]); its label says what it does.
-const ICONS = { "↑": "up", "↓": "down", "✕": "delete", "−": "less", "+": "more", "‹": "prev", "›": "next" };
+const ICONS = { "↑": "up", "↓": "down", "✕": "delete", "✎": "edit", "−": "less", "+": "more", "‹": "prev", "›": "next" };
 
 function button(text, label, disabled, onClick) {
   const b = el("button", text);
@@ -1710,28 +1710,101 @@ function renderWorkspaceSettings(loaded, broken) {
   });
 }
 
+// Which standing workspace row is currently being renamed inline, if any.
+let editingStanding = null;
+
+function commitStandingRename(i, item, typed) {
+  const r = renamedStanding(workspaceShared(), workspaceText("local"), i, item, typed);
+  if (r.error) {
+    showWorkspacesError(r.error);
+    return false;
+  }
+  editingStanding = null;
+  showWorkspacesError("");
+  if (r.unchanged) {
+    renderWorkspaces();
+    return true;
+  }
+  if (pinnedDrafts[r.oldName] !== undefined && r.oldName !== r.newName) {
+    pinnedDrafts[r.newName] = pinnedDrafts[r.oldName];
+    delete pinnedDrafts[r.oldName];
+  }
+  send({ renameWorkspace: { from: r.oldName, to: r.newName, text: r.text } });
+  workspaceFiles = { ...workspaceFiles, local: r.text };
+  renderWorkspaces();
+  return true;
+}
+
 function renderWorkspaces() {
   const loaded = loadWorkspaceSettings(workspaceShared(), workspaceText("local"));
   const broken = loaded.errors.length > 0;
+  if (broken) editingStanding = null;
   document.getElementById("workspaces-source").textContent = workspaceText("local") !== null
     ? "From workspaces.local.json, this Mac's own lists, over workspaces.json."
     : workspaceText("shared") !== null
       ? "From workspaces.json, shared with tide. A change saves this Mac's own list to workspaces.local.json."
       : "The defaults, or your init.lua's. A change saves this Mac's own list to workspaces.local.json.";
   if (broken) showWorkspacesError(`${loaded.errors.join("; ")}. Fix the file to change these here.`);
+  let focusRename = null;
   for (const l of LISTS) {
     const list = document.getElementById(`ws-list-${l.key}`);
     list.replaceChildren();
     document.getElementById(`ws-add-${l.key}`).disabled = broken;
     if (broken) continue;
     const items = loaded.settings[l.key];
+    if (l.key === "standing" && editingStanding && items[editingStanding.index] !== editingStanding.from) {
+      editingStanding = null;
+    }
     if (items.length === 0) list.append(el("li", "None yet."));
     items.forEach((item, i) => {
       const li = el("li");
-      li.append(el("span", item));
+      const editing = l.key === "standing" && editingStanding && editingStanding.index === i;
+      if (editing) {
+        li.className = "editing";
+        const input = el("input");
+        input.value = editingStanding.draft ?? item;
+        input.setAttribute("aria-label", `Rename ${item}`);
+        input.setAttribute("spellcheck", "false");
+        let settled = false;
+        input.addEventListener("input", () => {
+          if (editingStanding) editingStanding.draft = input.value;
+        });
+        input.addEventListener("keydown", (e) => {
+          if (e.key === "Escape") {
+            e.handled = true;
+            e.preventDefault?.();
+            e.stopPropagation?.();
+            settled = true;
+            editingStanding = null;
+            showWorkspacesError("");
+            renderWorkspaces();
+          } else if (e.key === "Enter") {
+            e.handled = true;
+            e.preventDefault?.();
+            if (commitStandingRename(i, item, input.value)) settled = true;
+          }
+        });
+        input.addEventListener("blur", () => {
+          if (settled || !editingStanding || editingStanding.index !== i) return;
+          if (commitStandingRename(i, item, input.value)) settled = true;
+        });
+        li.append(input);
+        focusRename = input;
+      } else {
+        li.append(el("span", item));
+        if (l.key === "standing") {
+          li.append(button("✎", `Rename ${item}`, false, () => {
+            showWorkspacesError("");
+            editingStanding = { index: i, from: item };
+            renderWorkspaces();
+          }));
+        }
+      }
       if (l.ordered) {
+        const note = el("span", itemNote(l.key, i));
+        note.className = "ws-note";
         li.append(
-          el("span", itemNote(l.key, i)),
+          note,
           button("↑", `Move ${item} up`, i === 0, () => changeWorkspaces(l.key, (xs) => movedItem(xs, i, item, -1))),
           button("↓", `Move ${item} down`, i === items.length - 1, () => changeWorkspaces(l.key, (xs) => movedItem(xs, i, item, 1))),
         );
@@ -1741,6 +1814,10 @@ function renderWorkspaces() {
     });
   }
   keepingFocus(() => renderWorkspaceSettings(loaded, broken));
+  if (focusRename) {
+    focusRename.focus();
+    focusRename.select?.();
+  }
 }
 
 for (const l of LISTS) {
@@ -2916,6 +2993,9 @@ window.tide = {
     document.getElementById("muted-error").textContent = why;
     const input = document.getElementById("add-muted");
     if (input.value === "") input.value = entry ?? "";
+  },
+  workspacesError(why) {
+    showWorkspacesError(typeof why === "string" ? why : "");
   },
   reveal(id) {
     startSearch();

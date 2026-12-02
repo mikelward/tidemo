@@ -1778,7 +1778,7 @@ assert.strictEqual(clip("clipboard-clear").disabled, true);
   // No files: what's in effect, start()'s lists or tide's defaults.
   sandbox.tide.update({ clockFiles: [], workspaceBase: base });
   assert.match(ids["workspaces-source"].textContent, /The defaults/);
-  assert.deepStrictEqual(items("standing")[0], ["in", "home", "↑", "↓", "✕"]);
+  assert.deepStrictEqual(items("standing")[0], ["in", "✎", "home", "↑", "↓", "✕"]);
   assert.deepStrictEqual(items("inApps"), [["Mail", "✕"], ["Gmail", "✕"]]);
   assert.deepStrictEqual(ids["ws-list-namePatterns"].children.map((li) => li.textContent), ["None yet."]);
   assert.strictEqual(ids["ws-add-inApps"].placeholder, "Add an app or web address, such as gmail");
@@ -1801,12 +1801,56 @@ assert.strictEqual(clip("clipboard-clear").disabled, true);
   // Moving one first makes it home; taking out the last is refused.
   sandbox.tide.update({ clockFiles: [], workspaceBase: base, workspaceFiles: { shared: '{"standing": ["in", "re"]}' } });
   assert.match(ids["workspaces-source"].textContent, /shared with tide/);
-  ids["ws-list-standing"].children[1].children[2].listeners.click();
+  ids["ws-list-standing"].children[1].children[3].listeners.click();
   assert.deepStrictEqual(lastWs(), { standing: ["re", "in"] });
-  assert.deepStrictEqual(items("standing").map((r) => r.slice(0, 2)), [["re", "home"], ["in", ""]]);
+  assert.deepStrictEqual(items("standing").map((r) => [r[0], r[2]]), [["re", "home"], ["in", ""]]);
   sandbox.tide.update({ clockFiles: [], workspaceBase: base, workspaceFiles: { local: '{"standing": ["in"]}' } });
-  ids["ws-list-standing"].children[0].children[4].listeners.click();
+  ids["ws-list-standing"].children[0].children[5].listeners.click();
   assert.match(ids["workspaces-error"].textContent, /at least one workspace/);
+
+  // Clicking the edit pencil renames a standing workspace inline, carrying
+  // over its workspaceSettings, refusing collisions, and Esc cancels without
+  // closing the settings window.
+  sandbox.tide.update({
+    clockFiles: [],
+    workspaceBase: base,
+    workspaceFiles: {
+      local: '{"standing": ["in", "re"], "workspaceSettings": {"in": {"askForName": true, "pinnedApps": ["Mail"]}}}',
+    },
+  });
+  sent.length = 0;
+  ids["ws-list-standing"].children[0].children[1].listeners.click();
+  let editInput = ids["ws-list-standing"].children[0].children[0];
+  assert.strictEqual(editInput.tag, "input");
+  assert.strictEqual(editInput.value, "in");
+  // Escape cancels editing without sending close.
+  const escEv = { key: "Escape" };
+  editInput.listeners.keydown(escEv);
+  assert.strictEqual(escEv.handled, true);
+  assert.strictEqual(sent.length, 0);
+  assert.strictEqual(ids["ws-list-standing"].children[0].children[0].textContent, "in");
+  // Colliding with another standing workspace is refused.
+  ids["ws-list-standing"].children[0].children[1].listeners.click();
+  editInput = ids["ws-list-standing"].children[0].children[0];
+  editInput.value = "RE";
+  press(editInput, "Enter");
+  assert.match(ids["workspaces-error"].textContent, /already in the list/);
+  assert.strictEqual(sent.length, 0);
+  // Valid rename sends renameWorkspace with updated standing and workspaceSettings.
+  editInput.value = "home";
+  press(editInput, "Enter");
+  assert.strictEqual(ids["workspaces-error"].textContent, "");
+  const renameMsg = sent.at(-1).renameWorkspace;
+  assert.strictEqual(renameMsg.from, "in");
+  assert.strictEqual(renameMsg.to, "home");
+  assert.deepStrictEqual(JSON.parse(renameMsg.text), {
+    standing: ["home", "re"],
+    workspaceSettings: { home: { askForName: true, pinnedApps: ["Mail"] } },
+  });
+  assert.strictEqual(items("standing")[0][0], "home");
+  // A live error from tide shows in #workspaces-error.
+  sandbox.tide.workspacesError("scratch already exists");
+  assert.strictEqual(ids["workspaces-error"].textContent, "scratch already exists");
 
   // A pattern that doesn't compile or has no capture group is refused.
   const pat = ids["ws-add-namePatterns"];

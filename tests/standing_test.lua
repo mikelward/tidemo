@@ -74,4 +74,50 @@ t.test("an entry is looked for as a Mac app by its name, and with hyphens as spa
     t.eq(paths[#paths], "/Users/me/Applications/Chrome Apps.localized/Gmail.app")
 end)
 
+t.test("renaming a standing workspace updates workspaces.local.json and carries over workspaceSettings", function()
+    local files = {
+        ["workspaces.json"] = '{"standing": ["in", "work"], "workspaceSettings": {"in": {"askForName": true, "pinnedApps": ["Mail"]}}}',
+        ["workspaces.local.json"] = '{"muted": [], "inApps": ["Mail"]}',
+    }
+    local written = {}
+    local ok, err = standing.rename(DIR, { standing = { "in", "re" } }, "in", "home",
+        function(p) return files[p:match("[^/]*$")] end,
+        json.decode, json.encode,
+        function(p, text)
+            written[p:match("[^/]*$")] = text
+            return true
+        end)
+    t.eq(ok, true, err)
+    local saved = json.decode(written["workspaces.local.json"])
+    t.eq(saved.standing, { "home", "work" })
+    t.eq(saved.inApps, { "Mail" })
+    t.eq(written["workspaces.local.json"]:find('"muted": []', 1, true) ~= nil, true, "empty list kept as []")
+    t.eq(saved.workspaceSettings.home, { askForName = true, pinnedApps = { "Mail" } })
+    t.eq(saved.workspaceSettings["in"], nil)
+    -- Non-standing workspace without settings is a no-op returning false.
+    local wrote = standing.rename(DIR, { standing = { "in", "work" } }, "adhoc", "other",
+        function(p) return files[p:match("[^/]*$")] end,
+        json.decode, json.encode,
+        function() error("must not write for ad-hoc workspace without settings") end)
+    t.eq(wrote, false)
+    -- Non-standing workspace with workspaceSettings migrates its settings without touching standing.
+    local adhoc_files = {
+        ["workspaces.json"] = '{"standing": ["in", "work"], "workspaceSettings": {"scratch": {"askForName": true, "pinnedApps": ["Notes"]}}}',
+        ["workspaces.local.json"] = '{"muted": []}',
+    }
+    local adhoc_written = {}
+    local aok, aerr = standing.rename(DIR, { standing = { "in", "work" } }, "scratch", "notes",
+        function(p) return adhoc_files[p:match("[^/]*$")] end,
+        json.decode, json.encode,
+        function(p, text)
+            adhoc_written[p:match("[^/]*$")] = text
+            return true
+        end)
+    t.eq(aok, true, aerr)
+    local adhoc_saved = json.decode(adhoc_written["workspaces.local.json"])
+    t.eq(adhoc_saved.standing, nil, "standing not added or changed for ad-hoc rename")
+    t.eq(adhoc_saved.workspaceSettings.notes, { askForName = true, pinnedApps = { "Notes" } })
+    t.eq(adhoc_saved.workspaceSettings.scratch, nil)
+end)
+
 t.done("standing")

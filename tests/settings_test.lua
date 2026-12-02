@@ -50,7 +50,7 @@ t.test("each list's rows have a column for every part, so none wraps", function(
     t.eq(columns(html, ".settings #floating-list li"), 5, "an app, its title, up, down and remove")
     t.eq(columns(html, ".settings #floating-now li"), 3, "an app, its title and Always float")
     t.eq(columns(html, ".settings #floating-default li"), 4, "an app, its title, whose rule and Details")
-    t.eq(columns(html, ".settings #ws-list-standing li"), 5, "a workspace, its note, up, down and remove")
+    t.eq(columns(html, ".settings #ws-list-standing li"), 6, "a workspace, its edit pencil, note, up, down and remove")
     t.eq(columns(html, ".settings #ws-list-namePatterns li"), 5, "a pattern, its note, up, down and remove")
     t.eq(columns(html, ".settings #ws-list-inApps li"), 2, "an app and remove")
     t.eq(columns(html, ".settings .ws-pinned li"), 2, "a pinned app and remove")
@@ -541,6 +541,55 @@ t.test("closing Tide Settings with Esc stops the Bluetooth and network pollers a
     t.eq(bt_watching, false, "Bluetooth polling stopped on Esc close")
     t.eq(np_watching, false, "network/power polling stopped on Esc close")
     t.eq(gallery_closed, 1, "wallpaper gallery stopped on Esc close")
+end)
+
+t.test("settings_hs.rename_workspace refuses live ad-hoc collisions before writing, and renames live on success", function()
+    local fake = require("fake")
+    local wm_mod = require("tide.wm")
+    local settings_hs = require("tide.settings_hs")
+    local a = fake.new()
+    a.add(1, {})
+    a.add(2, {})
+    local wm = wm_mod.new(a, { workspaces = { "in", "re" } })
+    wm:sync()
+    wm:show("scratch", nil, true)
+    wm:send(2, "scratch")
+    wm:show("in")
+    local files = {}
+    local writes = 0
+    local tide = {
+        clock_dir = "/tmp/tide-test",
+        wm = wm,
+        adapter = {
+            log = function() end,
+            read = function(p) return files[p] end,
+            write_file = function(p, text)
+                writes = writes + 1
+                files[p] = text
+                return true
+            end,
+        },
+    }
+    -- Colliding with an open ad-hoc workspace refuses without writing.
+    local ok, why = settings_hs.rename_workspace(tide, {
+        from = "in",
+        to = "SCRATCH",
+        text = '{"standing": ["SCRATCH", "re"]}\n',
+    })
+    t.eq(ok, nil)
+    t.eq(why, "scratch already exists")
+    t.eq(writes, 0)
+    -- Valid rename writes workspaces.local.json and updates the live workspace.
+    ok, why = settings_hs.rename_workspace(tide, {
+        from = "in",
+        to = "home",
+        text = '{"standing": ["home", "re"]}\n',
+    })
+    t.eq(ok, true, why)
+    t.eq(writes, 1)
+    t.eq(wm.home, "home")
+    t.eq(wm.current, "home")
+    t.eq(wm.standing, { "home", "re" })
 end)
 
 t.done("settings")

@@ -699,6 +699,7 @@ end
 local REPORT_SUB = "The report goes on your clipboard, and the issue page opens"
 for _, c in ipairs({
     { title = "Report a bug", action = "report_bug", sub = REPORT_SUB, logo = true, query_only = true },
+    { title = "Rename workspace", quick = "rename_workspace", query_only = true },
     { title = "Layout: tile", action = "layout", arg = "tile" },
     { title = "Layout: three columns", action = "layout", arg = "threecol" },
     { title = "Layout: two columns", action = "layout", arg = "twocol" },
@@ -718,6 +719,7 @@ for _, c in ipairs({
     { title = "Reload tide", key = "Reload tilemo", quick = "reload", logo = true, tab = "actions", group = "tide" },
     { title = "Check tide (doctor)", key = "Check tilemo (doctor)", quick = "doctor", logo = true, tab = "actions", group = "tide" },
     { title = "Report a bug", action = "report_bug", sub = REPORT_SUB, logo = true, tab = "actions", group = "tide" },
+    { title = "Rename workspace", quick = "rename_workspace", tab = "actions", group = "Workspaces" },
     { title = "Keep awake", quick = "keep_awake", tab = "actions", group = "Toggles" },
     { title = "Presenter mode: Do Not Disturb and keep awake", quick = "presenter", tab = "actions", group = "Toggles" },
     { title = "Do Not Disturb", quick = "dnd", tab = "actions", group = "Toggles" },

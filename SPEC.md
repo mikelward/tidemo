@@ -1089,7 +1089,8 @@ numbered ones:
 - **The first is the home workspace,** "in" by default. It's the first
   standing workspace that's special, not the name "in": whatever the list
   names first gets everything this spec says of "in". tide makes it at
-  start. It can't be removed or renamed, and holds the apps you keep open
+  start. It can't be removed (only renamed, via Tide Settings or the
+  switcher's **Rename workspace** action), and holds the apps you keep open
   all day. With its `askForName` on, it asks for a name for any other
   window (§6.2).
 - **The other standing workspaces:**
@@ -1100,6 +1101,14 @@ numbered ones:
   - they're never removed, even when empty;
   - a name typed at a prompt that matches one, ignoring case, is that
     workspace.
+- **Renaming a workspace:** choosing **Rename workspace** in the switcher
+  opens the name prompt pre-filled with the current workspace's name;
+  standing workspaces can also be renamed inline from Tide Settings (§15).
+  Renaming keeps the workspace's bar position, windows, layouts, history,
+  and `workspaceSettings` entry, and persists standing renames to
+  `workspaces.local.json`. Changing only case is allowed; invalid names and
+  collisions with another workspace (standing or open, ignoring case) are
+  refused.
 - **`Super+Home` goes to "in"; `Super+Tab` flips between "in" and the
   workspace you used last; `Super+End` goes to the last one other than
   "in"** (§7.2).
@@ -2964,11 +2973,12 @@ tab, the search field naming the tab you're in.
     there with its workspace.
   - **Actions:** every quick action, listed with nothing typed, in a fixed
     order: lock, log out, sleep, restart, shut down, reload and check
-    tide, report a bug (§15), keep awake, presenter mode, Do Not Disturb, dark style, focus
+    tide, report a bug (§15), rename workspace (§6.1), keep awake, presenter mode, Do Not Disturb, dark style, focus
     follows mouse, then the screenshots. Typing filters them. They're off
     Launch's empty list, and a query there that matches nothing on Launch
     still finds one, as text that matches nothing in a tab searches them
-    all.
+    all (and **Rename workspace**, like **Report a bug**, is also matched
+    directly on Launch when typed).
 
   An empty tab says so, in a row that can't be chosen.
 - **Each key opens it on its own tab:** `Super+Space` on Launch, the
@@ -4132,7 +4142,12 @@ Each one names a workaround, or says there is none.
       `withPinned` and `withoutPinned`.
     - The standing workspaces and the patterns, whose order counts, have
       arrows that move one; each entry has a ✕ that takes it out. Moving
-      another first makes it home.
+      another first makes it home. Each standing workspace also has an
+      edit pencil to the right of its name that opens inline editing
+      (Enter to save, Esc to cancel): renaming updates `standing`, moves
+      its `workspaceSettings` entry to the new name (using tide for
+      Linux's `renamedStanding`), and renames the live workspace in place
+      after checking for collisions with any open workspace.
     - An entry typed at a list's foot is added with Enter. One listed
       already, ignoring case, or one the files wouldn't take is refused,
       and the section says why: a name with quotes, a pattern that doesn't
