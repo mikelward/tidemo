@@ -793,12 +793,22 @@ sandbox.tide.update({
   assert.deepStrictEqual(plain(arrangement([{ id: "clocks", zone: "center", shown: true }])).center, ["title", "clocks"],
     "the clocks go in the center as any item does");
   assert.ok(plain(arrangement([{ id: "clocks", zone: "right", shown: false }])).unplaced.includes("clocks"), "or off");
-  assert.deepStrictEqual(plain(arrangement(undefined, { has: { title: false } })).unplaced, ["title"], "no title takes no room");
+  assert.deepStrictEqual(plain(arrangement(undefined, { has: { title: false } })).unplaced, ["title"], "no title alone takes no room");
+  const both = [{ id: "workspaces", zone: "center", shown: true }, { id: "title", zone: "center", shown: true }];
+  assert.deepStrictEqual(plain(arrangement(both, { has: { title: false } })).center, ["workspaces", "title"],
+    "an empty centered title beside workspaces keeps its half");
+  assert.deepStrictEqual(plain(arrangement([{ id: "title", zone: "center", shown: true }, { id: "workspaces", zone: "center", shown: true }], { has: { title: false }, notch: true })).center,
+    ["title", "workspaces"], "over a notch, workspaces stays right of the notch with no title");
+  assert.deepStrictEqual(plain(arrangement([
+    { id: "workspaces", zone: "center", shown: true },
+    { id: "title", zone: "center", shown: true },
+    { id: "clocks", zone: "center", shown: true },
+  ], { has: { title: false } })).center, ["workspaces", "clocks"], "an empty middle title in an odd center is unplaced");
+  assert.deepStrictEqual(plain(arrangement(custom, { has: { title: false } })).left, ["icons"], "an empty side title still takes no room");
   const notched = plain(arrangement(custom, { notch: true }));
   assert.deepStrictEqual(notched.center, ["workspaces"], "over a notch the center stays the center, either side of it");
   assert.deepStrictEqual(notched.left, ["icons"], "and a title at a side, under the notch, waits");
   assert.ok(notched.unplaced.includes("title"));
-  const both = [{ id: "workspaces", zone: "center", shown: true }, { id: "title", zone: "center", shown: true }];
   assert.deepStrictEqual(plain(arrangement(both, { notch: true })).center, ["workspaces", "title"], "a centered title shows beside it");
 
   // The center zone's pivot (SPEC.md §8): the point on the bar's middle.
