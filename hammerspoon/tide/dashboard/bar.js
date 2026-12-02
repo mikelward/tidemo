@@ -92,11 +92,16 @@ export const ITEM_GAP = 8;
 // sits either side of it (pivotOf), and the title shows only there: at a
 // side it would run under the notch.
 export function arrangement(stored, { notch = false, has = {} } = {}) {
+  const list = layoutList(stored);
+  const centerShown = list.filter((e) => e.zone === "center" && e.shown && (e.id === "title" || has[e.id] !== false));
+  const midTitle = !notch && centerShown.length % 2 === 1 && centerShown[Math.floor(centerShown.length / 2)].id === "title";
+  const keepEmptyCenterTitle = centerShown.length > 1 && !midTitle;
   const out = { left: [], center: [], right: [], unplaced: [] };
   for (const z of ["left", "center", "right"]) {
-    for (const e of layoutList(stored)) {
+    for (const e of list) {
       if (e.zone !== z) continue;
-      const hidden = !e.shown || has[e.id] === false || (notch && e.id === "title" && z !== "center");
+      const empty = has[e.id] === false && !(z === "center" && e.id === "title" && keepEmptyCenterTitle);
+      const hidden = !e.shown || empty || (notch && e.id === "title" && z !== "center");
       const zone = hidden ? "unplaced" : z;
       out[zone].push(...ELEMENTS[e.id]);
     }
@@ -611,7 +616,7 @@ function fitNotch() {
     const i = items.findIndex((e) => e.id === "workspaces");
     const s = afterNotch(items.length, notch) < 0 ? items.length : afterNotch(items.length, notch);
     const half = i < s ? items.slice(0, s) : items.slice(s);
-    const rest = half.filter((e) => e.id !== "workspaces").reduce((sum, e) => sum + (e.right - e.left) + ITEM_GAP, 0);
+    const rest = half.filter((e) => e.id !== "workspaces" && e.right > e.left).reduce((sum, e) => sum + (e.right - e.left) + ITEM_GAP, 0);
     const side = document.getElementById(i < s ? "left" : "right").offsetWidth || 0;
     start = 0;
     limit = width / 2 - NOTCH_ROOM / 2 - (side > 0 ? side + 24 : 24) - rest;
@@ -668,9 +673,9 @@ function centerItems() {
   for (const e of layoutList(layout)) {
     if (e.zone !== "center") continue;
     const els = ELEMENTS[e.id].map((id) => document.getElementById(id)).filter((el) => el.parentNode === center);
-    // A placed title counts even held to 0 px by the last fit, so its room
-    // is worked out where it is, not as if it were alone.
-    const boxes = els.map((el) => el.getBoundingClientRect()).filter((b) => b.width > 0 || (e.id === "title" && b.right > 0));
+    // A placed title counts even held to 0 px by the last fit or empty, so
+    // its half stays put and its room is worked out where it is.
+    const boxes = els.map((el) => el.getBoundingClientRect()).filter((b) => b.width > 0 || (e.id === "title" && (b.right > 0 || b.height > 0)));
     if (boxes.length === 0) continue;
     out.push({
       id: e.id,
@@ -736,7 +741,12 @@ function fit() {
   const left = document.getElementById("left").offsetWidth || 0;
   const right = document.getElementById("right").offsetWidth || 0;
   const cw = center.offsetWidth || 0;
-  const at = centerAt(width, left, right, cw, 24, pivotOf(centerItems(), notch), notch && centerItems().length > 0);
+  const items = centerItems();
+  const vis = items.filter((e) => e.right > e.left);
+  const visLeft = vis.length > 0 ? vis[0].left : 0;
+  const visW = vis.length > 0 ? vis[vis.length - 1].right - visLeft : cw;
+  const pivot = items.length > 0 ? pivotOf(items, notch) - visLeft : cw / 2;
+  const at = centerAt(width, left, right, visW, 24, pivot, notch && items.length > 0) - visLeft;
   const moved = width > 0 && Math.abs(at - (width - cw) / 2) >= 0.5;
   center.style.left = moved ? `${Math.round(at)}px` : "";
   center.style.transform = moved ? "none" : "";

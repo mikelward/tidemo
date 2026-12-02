@@ -2307,7 +2307,10 @@ stock keys:
       to the other side. The clocks shrink to local time when the title
       would get narrower than 200 px, wherever it is.
     - An item with nothing to show, such as the title with no window
-      focused here, takes no room.
+      focused here, takes no room — except a shown title sharing the
+      center zone (unless it is the middle item of an odd non-notched
+      center), which keeps its half so the other centered items don't
+      shift when the title comes and goes.
     - Items in a zone sit 8 px apart, as tide for Linux's; the logo keeps
       its 4 px from the workspaces.
     - Click targets follow the zones. The first item at the left reaches

@@ -92,8 +92,25 @@ const clockFiles = [{ path: "clocks.json", text: JSON.stringify({ clocks: ["Amer
     await update({ uuid: "A", workspaces: workspaces.slice(0, 2), title: "Notes", icons: {}, clockFiles });
     const c = await box("center");
     assert.ok(Math.abs((c.left + c.right) / 2 - 550) < 1, `centered (${c.left}..${c.right})`);
+    // Two centered items (workspaces and title): workspaces stays right-
+    // aligned from the bar's middle whether the title is shown or empty.
+    const pairLayout = [
+      { id: "logo", zone: "left", shown: true },
+      { id: "workspaces", zone: "center", shown: true },
+      { id: "title", zone: "center", shown: true },
+      { id: "icons", zone: "right", shown: true },
+      { id: "clocks", zone: "right", shown: true },
+    ];
+    await update({ uuid: "A", workspaces: workspaces.slice(0, 2), title: "Notes — Document", icons: {}, clockFiles, barLayout: pairLayout });
+    const wsWithTitle = await box("workspaces");
+    assert.ok(Math.abs(550 - 4 - wsWithTitle.right) <= 1, `workspaces (${wsWithTitle.right}) should end 4px before middle (550)`);
+    await update({ uuid: "A", workspaces: workspaces.slice(0, 2), title: "", icons: {}, clockFiles, barLayout: pairLayout });
+    const wsEmptyTitle = await box("workspaces");
+    assert.ok(Math.abs(wsEmptyTitle.left - wsWithTitle.left) <= 0.5 && Math.abs(wsEmptyTitle.right - wsWithTitle.right) <= 0.5,
+      `workspaces shifted with empty title: ${wsWithTitle.left}..${wsWithTitle.right} -> ${wsEmptyTitle.left}..${wsEmptyTitle.right}`);
     // The clocks' click target reaches the bar's right edge, but their
     // hover lights only their own cell, as every item's does.
+    await update({ uuid: "A", workspaces: workspaces.slice(0, 2), title: "Notes", icons: {}, clockFiles });
     const [hit, lit] = await tab.evaluate(() => {
       const clocks = document.getElementById("clocks");
       const at = (pseudo) => -parseFloat(getComputedStyle(clocks, pseudo).right);
