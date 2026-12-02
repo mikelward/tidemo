@@ -15,7 +15,7 @@ M.TITLE_POLL = 0.5
 -- `tide` is the started tide module: its wm, adapter and patterns.
 function M.new(tide)
     local self = {}
-    local chooser, done, typed, setting, poll
+    local chooser, done, typed, setting, poll, rename_from
     -- Home and End, taken only while the prompt is open.
     local open_keys = {}
 
@@ -23,9 +23,22 @@ function M.new(tide)
     -- what's typed, ignoring case; what's typed, if it names none, first.
     -- Until you type, the default name filters nothing: it comes first, as
     -- a new name or the workspace that has it, and every other workspace
-    -- follows in the bar's order.
+    -- follows in the bar's order. In rename mode, a single row validates
+    -- the typed name against wm:check_rename().
     local function rows(query)
         local wm = tide.wm
+        if rename_from then
+            local raw = query or ""
+            local cur, cleaned, err = wm:check_rename(rename_from, raw)
+            if err then
+                local shown = wm.clean_name(raw) or rename_from
+                return { { text = shown, subText = err, valid = false } }
+            end
+            if cleaned == cur then
+                return { { text = cleaned, subText = "Unchanged", name = cleaned } }
+            end
+            return { { text = cleaned, subText = "Rename " .. cur, name = cleaned } }
+        end
         local name = wm.clean_name(query or "")
         local want = name and wm.fold(name) or ""
         local out = {}
@@ -91,6 +104,7 @@ function M.new(tide)
             poll = nil
         end
         release_keys()
+        rename_from = nil
         local cb = done
         done = nil
         if cb then
@@ -101,6 +115,9 @@ function M.new(tide)
     chooser = hs.chooser.new(function(choice)
         finish(choice and choice.name or nil)
     end)
+    -- hs.chooser honors `valid = false` only with an invalid callback, so
+    -- Return on an invalid rename keeps the prompt open to edit.
+    chooser:invalidCallback(function() end)
     chooser:queryChangedCallback(function(query)
         if not setting then
             typed = true
@@ -114,7 +131,7 @@ function M.new(tide)
     -- offered, home included. wm.lua asks one question at a time,
     -- so the prompt is never open already: canceling an open one would
     -- answer it as Esc.
-    local function open(placeholder, default, on_done, follow)
+    local function open(placeholder, default, on_done, follow, renaming)
         if done then
             tide.adapter.log("name prompt: asked again while open; the earlier question was dropped")
             if poll then
@@ -123,6 +140,7 @@ function M.new(tide)
             end
         end
         done = on_done
+        rename_from = renaming
         typed = false
         chooser:placeholderText(placeholder)
         set_query(default or "")
@@ -184,6 +202,12 @@ function M.new(tide)
     -- moves there.
     function self.go(on_done)
         open("Go to the workspace", "", on_done)
+    end
+
+    -- Rename workspace `from`: pre-filled and selected with `from`, validating
+    -- the typed name against wm:check_rename().
+    function self.rename(from, on_done)
+        open("Rename " .. from .. " to", from, on_done, nil, from)
     end
 
     -- Whether it's open, waiting for an answer: its own Home and End

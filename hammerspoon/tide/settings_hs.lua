@@ -220,6 +220,35 @@ function M.float_edit(floats, body)
     end)
 end
 
+-- A standing workspace rename from the Workspaces page: { from, to, text }.
+-- Validates against live workspaces first (so a collision with an open
+-- ad-hoc workspace is refused before anything is written), writes
+-- workspaces.local.json, then renames the live workspace in place.
+-- Returns true, or nil and why.
+function M.rename_workspace(tide, body)
+    if type(body) ~= "table" or type(body.from) ~= "string" or type(body.to) ~= "string"
+        or type(body.text) ~= "string" then
+        return nil, "missing workspace rename fields"
+    end
+    local cur, cleaned, why = tide.wm:check_rename(body.from, body.to)
+    if why then
+        return nil, why
+    end
+    local path = tide.clock_dir .. "/" .. dashboard.WORKSPACES_LOCAL_FILE
+    local ok, werr = tide.adapter.write_file(path, body.text)
+    if not ok then
+        tide.adapter.log("settings: couldn't save the renamed workspace to " .. path .. ": " .. tostring(werr))
+        return nil, "Couldn't save the workspaces to " .. path .. ": " .. tostring(werr)
+    end
+    local rok, rerr = tide.wm:rename_workspace(cur, cleaned)
+    if not rok then
+        tide.adapter.log("settings: couldn't rename workspace " .. cur .. " -> " .. cleaned .. ": " .. tostring(rerr))
+        return nil, tostring(rerr)
+    end
+    tide.workspace_files = dashboard.workspace_files(tide.clock_dir, tide.adapter.read)
+    return true
+end
+
 -- Location Services for Hammerspoon, as hs.location.authorizationStatus()
 -- says, or nil, logged, if it can't be read.
 function M.location_status(log)
@@ -878,6 +907,12 @@ function M.new(tide)
                 save(dashboard.INPUT_LOCAL_FILE, body.writeInput, "the Mouse settings")
             elseif type(body.writeWorkspaces) == "string" then
                 save(dashboard.WORKSPACES_LOCAL_FILE, body.writeWorkspaces, "the workspaces")
+            elseif type(body.renameWorkspace) == "table" then
+                local ok, why = M.rename_workspace(tide, body.renameWorkspace)
+                if not ok then
+                    push()
+                    answer("tide.workspacesError", tostring(why))
+                end
             elseif type(body.writeClipboard) == "string" then
                 save(dashboard.CLIPBOARD_LOCAL_FILE, body.writeClipboard, "the clipboard settings")
             elseif sound.handle(body) then

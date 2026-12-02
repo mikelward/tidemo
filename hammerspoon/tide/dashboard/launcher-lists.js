@@ -17,6 +17,7 @@ import {
   nextScope as tilecoNextScope,
   opening as tilecoOpening,
   rank as tilecoRank,
+  renameRow as tilecoRenameRow,
   SCOPE_ORDER as TILECO_SCOPE_ORDER,
   SECTION_KEY as TILECO_SECTION_KEY,
   workspaceRows as tilecoWorkspaceRows,
@@ -35,6 +36,7 @@ export const logoTapped = tilecoLogoTapped;
 export const nextScope = tilecoNextScope;
 export const opening = tilecoOpening;
 export const rank = tilecoRank;
+export const renameRow = tilecoRenameRow;
 export const SCOPE_ORDER = TILECO_SCOPE_ORDER;
 export const SECTION_KEY = TILECO_SECTION_KEY;
 export const workspaceRows = tilecoWorkspaceRows;

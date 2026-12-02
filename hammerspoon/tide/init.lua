@@ -1057,6 +1057,54 @@ function M.start(config)
     self.wm.ask_go = function(done)
         self.prompt.go(done)
     end
+    self.wm.ask_rename = function(from, done)
+        self.prompt.rename(from, done)
+    end
+    -- Rename workspace `from` to `to`: validates first, persists to
+    -- workspaces.local.json when `from` is a standing workspace or has a
+    -- workspaceSettings entry, then renames the live workspace (keeping
+    -- windows, layout and settings).
+    -- Returns true, old_name, new_name, changed (or nil, err).
+    self.rename_workspace = function(from, to)
+        local cur, cleaned, err = self.wm:check_rename(from, to)
+        if err then
+            return nil, err
+        end
+        if cur == cleaned then
+            return true, cur, cleaned, false
+        end
+        local wrote, perr = standing.rename(self.clock_dir, self.workspace_base, cur, cleaned,
+            self.adapter.read, self.adapter.decode, function(v)
+                return hs.json.encode(v, true)
+            end, self.adapter.write_file)
+        if wrote == nil then
+            self.adapter.log("couldn't save renamed workspace " .. cur .. " -> " .. cleaned .. ": " .. tostring(perr))
+            return nil, perr
+        end
+        local ok, old_name, new_name, changed = self.wm:rename_workspace(cur, cleaned)
+        if not ok then
+            return nil, old_name
+        end
+        if wrote then
+            self.workspace_files = dashboard.workspace_files(self.clock_dir, self.adapter.read)
+            if self.settings then
+                self.settings.refresh()
+            end
+        end
+        return true, old_name, new_name, changed
+    end
+    self.ask_rename_workspace = function()
+        local cur = self.wm.current
+        if not cur then
+            return
+        end
+        self.wm:queue_rename(cur, function(from, typed)
+            local ok, err = self.rename_workspace(from, typed)
+            if not ok then
+                self.adapter.notify("Couldn't rename workspace: " .. tostring(err))
+            end
+        end)
+    end
     self.wm.ready = true
     -- Keep awake and presenter mode (SPEC.md §10): Super+S and Super+P, the
     -- launcher and the bar, with the bar on or off.

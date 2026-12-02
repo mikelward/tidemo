@@ -873,7 +873,7 @@ t.test("Launch never shows more than M.RECENT under Recent", function()
     t.eq(headers(rows), "# Recent | App8 | App7 | App6 | App5 | App4 | # Apps | App3 | App2 | App1")
 end)
 
-t.test("Actions with nothing typed are grouped: Session, tide, Toggles, Screenshots", function()
+t.test("Actions with nothing typed are grouped: Session, tide, Workspaces, Toggles, Screenshots", function()
     local items = launcher.items({}, {}, launcher.COMMANDS, {})
     local rows = launcher.sections("actions", "", launcher.rank("", items, { scope = "actions" }))
     local seen = {}
@@ -882,7 +882,7 @@ t.test("Actions with nothing typed are grouped: Session, tide, Toggles, Screensh
             seen[#seen + 1] = r.header
         end
     end
-    t.eq(table.concat(seen, ", "), "Session, tide, Toggles, Screenshots")
+    t.eq(table.concat(seen, ", "), "Session, tide, Workspaces, Toggles, Screenshots")
     t.eq(rows[1].header, "Session")
     t.eq(rows[2].item.title, "Lock")
     t.eq(launcher.first_row(rows), 2)
@@ -966,6 +966,22 @@ t.test("Report a bug is on the Actions tab, under tide, found by \"bug\", with i
     t.eq(hit.title, "Report a bug", "typed on Launch, as the Super tap opens it")
     t.eq(hit.action, "report_bug")
     t.eq(launcher.key_hint(hit), "Super+Shift+B")
+end)
+
+t.test("Rename workspace is on the Actions tab under Workspaces and found by \"rename\" on Launch", function()
+    local items = launcher.items({}, {}, launcher.COMMANDS, {})
+    local rows = launcher.sections("actions", "", launcher.rank("", items, { scope = "actions" }))
+    local group
+    for _, r in ipairs(rows) do
+        if r.header then
+            group = r.header
+        elseif r.item.title == "Rename workspace" then
+            t.eq(group, "Workspaces")
+        end
+    end
+    local hit = launcher.rank("rename", items, { scope = "launch" })[1]
+    t.eq(hit.title, "Rename workspace")
+    t.eq(hit.quick, "rename_workspace")
 end)
 
 t.done("launcher")

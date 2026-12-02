@@ -159,6 +159,13 @@ function M.new(tide)
             else
                 close(true)
             end
+        elseif m.kind == "rename_workspace" then
+            local ok, err = tide.rename_workspace(m.value.from, m.value.to)
+            if ok then
+                close(true)
+            else
+                tide.adapter.notify("Couldn't rename workspace: " .. tostring(err))
+            end
         elseif m.kind == "settings" then
             close(false)
             tide.wm:act("settings", m.value, "dashboard launcher: a settings section")

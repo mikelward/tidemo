@@ -311,6 +311,9 @@ end
 function QUICK.reload()
     hs.reload()
 end
+function QUICK.rename_workspace(tide)
+    tide.ask_rename_workspace()
+end
 
 -- Run the switcher's row `item`, remembering its use in `recency` (a
 -- table kept in hs.settings): `fresh` is Cmd+Return's new workspace. Shared

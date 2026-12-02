@@ -280,6 +280,11 @@ function M.message(body)
         return { kind = "unknown", value = "command " .. body.command }
     elseif body.workspace ~= nil then
         return { kind = "workspace", value = tostring(body.workspace) }
+    elseif type(body.renameWorkspace) == "table" then
+        return {
+            kind = "rename_workspace",
+            value = { from = tostring(body.renameWorkspace.from or ""), to = tostring(body.renameWorkspace.to or "") },
+        }
     elseif body.settings ~= nil then
         return { kind = "settings", value = type(body.settings) == "string" and body.settings or nil }
     elseif body.reload then

@@ -174,6 +174,136 @@ function M.encode_settings(all, quote)
     return "{" .. table.concat(out, ", ") .. "}"
 end
 
+-- `all`, workspaceSettings, with workspace `from`'s entry moved to `to`
+-- (matching ignoring case). Returns `all` unchanged when nil or absent.
+function M.rename_settings(all, from, to)
+    if all == nil then
+        return nil
+    end
+    local want = fold(from)
+    local old_key
+    for k in pairs(all) do
+        if fold(k) == want then
+            old_key = k
+            break
+        end
+    end
+    if not old_key or old_key == to then
+        return all
+    end
+    local target_fold = fold(to)
+    local out = {}
+    for k, v in pairs(all) do
+        if k == old_key then
+            out[to] = v
+        elseif fold(k) ~= target_fold then
+            out[k] = v
+        end
+    end
+    return out
+end
+
+local STANDING_PLACEHOLDER = "__tide_standing__"
+local SETTINGS_PLACEHOLDER = "__tide_ws_settings__"
+
+-- Rename workspace `from` to `to` in workspaces.local.json: updates
+-- `standing` when `from` is a standing workspace, migrates any
+-- `workspaceSettings` entry (for standing or ad-hoc workspaces), and keeps
+-- every other key in the file. Returns true if written, false if neither
+-- `standing` nor `workspaceSettings` changed, or nil and an error.
+function M.rename(dir, base, from, to, read, decode, encode, write)
+    local mute = require("tide.mute")
+    local loaded, errs = M.load(dir, read, decode)
+    if not loaded then
+        return nil, table.concat(errs, "; ")
+    end
+    local list = loaded.standing or (base and base.standing) or {}
+    local idx
+    local want = fold(from)
+    for i, n in ipairs(list) do
+        if fold(n) == want then
+            idx = i
+            break
+        end
+    end
+    local write_standing = idx ~= nil and list[idx] ~= to
+    local effective_ws = loaded.workspaceSettings or (base and base.workspaceSettings)
+    local moved_ws = M.rename_settings(effective_ws, from, to)
+    local write_ws = moved_ws ~= effective_ws
+    if not write_standing and not write_ws then
+        return false
+    end
+    local next_list
+    if write_standing then
+        next_list = {}
+        for i, n in ipairs(list) do
+            next_list[i] = i == idx and to or n
+        end
+        local why = problem("standing", next_list)
+        if why then
+            return nil, why
+        end
+    end
+    if write_ws then
+        local why = M.settings_problem(moved_ws)
+        if why then
+            return nil, why
+        end
+    end
+    local path = dir .. "/" .. M.LOCAL_FILE
+    local obj = {}
+    local text = read(path)
+    if text then
+        obj = decode(text)
+        if not is_object(obj) then
+            return nil, M.LOCAL_FILE .. ": not a JSON object"
+        end
+    end
+    local slots = {}
+    local function reserve(key, token, encoded)
+        obj[key] = token
+        slots[#slots + 1] = { token = '"' .. token .. '"', encoded = encoded }
+    end
+    if write_standing then
+        reserve("standing", STANDING_PLACEHOLDER, mute.encode_list(next_list))
+    end
+    if write_ws then
+        reserve("workspaceSettings", SETTINGS_PLACEHOLDER, M.encode_settings(moved_ws, mute.quote))
+    elseif is_object(obj.workspaceSettings) and not M.settings_problem(obj.workspaceSettings) then
+        reserve("workspaceSettings", SETTINGS_PLACEHOLDER, M.encode_settings(obj.workspaceSettings, mute.quote))
+    end
+    for _, key in ipairs({ "standing", "muted", "inApps", "namePatterns" }) do
+        if (key ~= "standing" or not write_standing) and type(obj[key]) == "table" and mute.is_list(obj[key]) then
+            local all_strings = true
+            for _, v in ipairs(obj[key]) do
+                if type(v) ~= "string" then
+                    all_strings = false
+                    break
+                end
+            end
+            if all_strings then
+                reserve(key, "__tide_" .. key .. "__", mute.encode_list(obj[key]))
+            end
+        end
+    end
+    local json = encode(obj)
+    if not json then
+        return nil, "couldn't write " .. M.LOCAL_FILE .. ": the JSON encoder failed"
+    end
+    for _, slot in ipairs(slots) do
+        local at = json:find(slot.token, 1, true)
+        if not at then
+            return nil, "couldn't write " .. M.LOCAL_FILE .. ": the JSON encoder failed"
+        end
+        json = json:sub(1, at - 1) .. slot.encoded .. json:sub(at + #slot.token)
+    end
+    local ok, werr = write(path, json .. (json:sub(-1) == "\n" and "" or "\n"))
+    if not ok then
+        return nil, "couldn't write " .. path .. ": " .. tostring(werr)
+    end
+    return true
+end
+
 -- Why `list`, read as `key`, can't be taken, or nil.
 function problem(key, list)
     if key == "workspaceSettings" then

@@ -1605,4 +1605,94 @@ t.test("the app moving a launch's new window before tide places it doesn't take 
     t.eq(wm.windows[2].screen, "A")
 end)
 
+t.test("renaming a standing or ad-hoc workspace keeps its bar position, windows, history and settings", function()
+    local _, wm = setup(3, nil, {
+        workspaces = { "in", "work" },
+        workspace_settings = { ["in"] = { askForName = true, pinnedApps = { "Mail" } }, work = { pinnedApps = { "Terminal" } } },
+    })
+    wm:send(1, "in")
+    wm:send(2, "work")
+    wm:show("scratch", nil, true)
+    wm:send(3, "scratch")
+    wm:show("in")
+    -- Rename home ("in" -> "home"): keeps position 1, home status, windows and workspace_settings.
+    local ok, old, new, changed = wm:rename_workspace("in", "home")
+    t.eq(ok, true)
+    t.eq(old, "in")
+    t.eq(new, "home")
+    t.eq(changed, true)
+    t.eq(wm.home, "home")
+    t.eq(wm.standing, { "home", "work" })
+    t.eq(wm.current, "home")
+    t.eq(wm.windows[1].ws, "home")
+    t.eq(wm.workspace_settings.home, { askForName = true, pinnedApps = { "Mail" } })
+    t.eq(wm.workspace_settings["in"], nil)
+    -- Case-only rename is allowed.
+    local cok, cold, cnew, cchanged = wm:rename_workspace("work", "Work")
+    t.eq(cok, true)
+    t.eq(cold, "work")
+    t.eq(cnew, "Work")
+    t.eq(cchanged, true)
+    t.eq(wm.standing, { "home", "Work" })
+    t.eq(wm.windows[2].ws, "Work")
+    t.eq(wm.workspace_settings.Work, { pinnedApps = { "Terminal" } })
+    -- Ad-hoc workspace rename keeps standing list untouched.
+    local aok = wm:rename_workspace("scratch", "notes")
+    t.eq(aok, true)
+    t.eq(wm.standing, { "home", "Work" })
+    t.eq(wm:find("notes"), "notes")
+    -- Collisions (standing or open, ignoring case) and invalid names are refused.
+    local bad, err = wm:rename_workspace("home", "WORK")
+    t.eq(bad, nil)
+    t.eq(err, "Work already exists")
+    bad, err = wm:rename_workspace("home", "NOTES")
+    t.eq(bad, nil)
+    t.eq(err, "notes already exists")
+    bad, err = wm:rename_workspace("home", 'bad"name')
+    t.eq(bad, nil)
+    t.eq(err:find("quotes", 1, true) ~= nil, true)
+    bad, err = wm:rename_workspace("home", "   ")
+    t.eq(bad, nil)
+    t.eq(err, "a workspace needs a name")
+end)
+
+t.test("rename prompts queue behind an open prompt and rename migrates pending launch origins", function()
+    local _, wm = setup(1, nil, { workspaces = { "in", "work" } })
+    local launch_cb, launched_env
+    wm.ask_launch = function(_, done)
+        launch_cb = done
+    end
+    local rename_from, rename_cb, renamed
+    wm.ask_rename = function(from, done)
+        rename_from = from
+        rename_cb = done
+    end
+    -- Start a non-fresh launch prompt from "in".
+    wm:set_workspace_settings({ ["in"] = { askForName = true } })
+    wm:before_launch({ default = "term" }, function(env)
+        launched_env = env
+    end)
+    t.eq(launch_cb ~= nil, true)
+    -- Queue a rename prompt while the launch prompt is open: it waits.
+    wm:queue_rename("in", function(from, typed)
+        renamed = { from, typed }
+    end)
+    t.eq(rename_cb, nil, "rename waits behind the active prompt")
+    -- Rename "in" -> "home" meanwhile (e.g. from Tide Settings): both
+    -- the active launch prompt's origin and the queued rename target migrate.
+    t.eq((wm:rename_workspace("in", "home")), true)
+    t.eq(wm.prompting.launch.from, "home")
+    -- Canceling the non-fresh launch prompt launches on "home" (not stale "in")
+    -- and then opens the queued rename prompt for "home".
+    launch_cb(nil)
+    t.eq(wm.current, "home")
+    t.eq(wm:find("in"), nil, "stale workspace name is not recreated")
+    t.eq(launched_env ~= nil, true)
+    t.eq(rename_from, "home", "queued rename target migrated too")
+    t.eq(rename_cb ~= nil, true)
+    rename_cb("inbox")
+    t.eq(renamed, { "home", "inbox" })
+    t.eq(wm.prompting, nil, "prompt queue cleared after rename")
+end)
+
 t.done("workspaces")
