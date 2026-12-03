@@ -1769,7 +1769,7 @@ assert.strictEqual(clip("clipboard-clear").disabled, true);
 }
 
 // The Workspaces section, as tide's Workspaces page: the standing
-// workspaces, home's apps and the name patterns, each change written to
+// workspaces and the name patterns, each change written to
 // workspaces.local.json with the file's other settings kept.
 {
   const items = (key) => ids[`ws-list-${key}`].children.map((li) => li.children.map((c) => c.textContent));
@@ -1779,24 +1779,7 @@ assert.strictEqual(clip("clipboard-clear").disabled, true);
   sandbox.tide.update({ clockFiles: [], workspaceBase: base });
   assert.match(ids["workspaces-source"].textContent, /The defaults/);
   assert.deepStrictEqual(items("standing")[0], ["in", "✎", "home", "↑", "↓", "✕"]);
-  assert.deepStrictEqual(items("inApps"), [["Mail", "✕"], ["Gmail", "✕"]]);
   assert.deepStrictEqual(ids["ws-list-namePatterns"].children.map((li) => li.textContent), ["None yet."]);
-  assert.strictEqual(ids["ws-add-inApps"].placeholder, "Add an app or web address, such as gmail");
-
-  // The first change copies the list in effect, keeping `muted`.
-  sandbox.tide.update({ clockFiles: [], workspaceBase: base, workspaceFiles: { local: '{"muted": ["com.example.chat"]}' } });
-  sent.length = 0;
-  const add = ids["ws-add-inApps"];
-  add.value = "Google Chat";
-  press(add, "Enter");
-  assert.deepStrictEqual(lastWs(), { muted: ["com.example.chat"], inApps: ["Mail", "Gmail", "Google Chat"] });
-  assert.strictEqual(add.value, "", "the box empties once it's added");
-  // One listed already, ignoring case, is refused, and nothing is written.
-  const before = sent.length;
-  add.value = "mail";
-  press(add, "Enter");
-  assert.match(ids["workspaces-error"].textContent, /already in the list/);
-  assert.strictEqual(sent.length, before);
 
   // Moving one first makes it home; taking out the last is refused.
   sandbox.tide.update({ clockFiles: [], workspaceBase: base, workspaceFiles: { shared: '{"standing": ["in", "re"]}' } });
@@ -1928,27 +1911,39 @@ assert.strictEqual(clip("clipboard-clear").disabled, true);
   assert.deepStrictEqual(ids["ws-settings"].children, [], "nor each workspace's settings");
 }
 
-// Each standing workspace's own settings, as tide's Workspaces page has
-// them: its switch, askForName, and its pinned apps, each change written
-// to workspaces.local.json's workspaceSettings with the file's other
-// settings kept.
+// Each workspace's own settings, as tide's Workspaces page has them: its
+// switch (askForName), its Start here apps (startApps), and its pinned apps
+// (pinnedApps), each change written to workspaces.local.json's
+// workspaceSettings with the file's other settings kept.
 {
   const lastWs = () => JSON.parse(sent.filter((m) => m.writeWorkspaces).at(-1).writeWorkspaces);
   const sections = () => ids["ws-settings"].children;
-  // A section's heading, its switch, its pinned apps and its box.
+  // A section's heading, its switch, its Start here list/input, and its pinned list/input.
   const part = (i) => {
-    const [heading, row, , list, add] = sections()[i].children;
-    return { heading: heading.textContent, toggle: row.children[1], label: row.children[0].textContent, list, input: add.children[0] };
+    const [heading, row, , startList, startAdd, , list, add] = sections()[i].children;
+    return {
+      heading: heading.textContent,
+      toggle: row.children[1],
+      label: row.children[0].textContent,
+      startList,
+      startInput: startAdd.children[0],
+      list,
+      input: add.children[0],
+    };
   };
+  const started = (i) => part(i).startList.children.map((li) => li.children.length > 0 ? li.children[0].textContent : li.textContent);
   const pinned = (i) => part(i).list.children.map((li) => li.children.length > 0 ? li.children[0].textContent : li.textContent);
   const base = { standing: ["in", "re", "oc", "me"], inApps: ["Mail"] };
-  // No file sets it: no workspace asks, home included, and nothing's pinned.
+  // No file sets it: no workspace asks, home inherits legacy inApps, and nothing's pinned.
   sandbox.tide.update({ clockFiles: [], workspaceBase: base, workspaceFiles: { local: '{"muted": ["com.example.chat"]}' } });
   assert.strictEqual(sections().length, 4);
   assert.deepStrictEqual([part(0).heading, part(1).heading], ["in · home", "re"]);
   assert.strictEqual(part(0).label, "New windows ask for a workspace");
   assert.deepStrictEqual([part(0).toggle.textContent, part(0).toggle.getAttribute("aria-pressed")], ["Off", "false"]);
   assert.deepStrictEqual([part(1).toggle.textContent, part(1).toggle.getAttribute("aria-pressed")], ["Off", "false"]);
+  assert.deepStrictEqual(started(0), ["Mail"]);
+  assert.deepStrictEqual(started(1), ["None yet."]);
+  assert.strictEqual(part(0).startInput.placeholder, "Start an app or web address here, such as gmail");
   assert.deepStrictEqual(pinned(0), ["None yet."]);
   assert.strictEqual(part(0).input.placeholder, "Pin an app or web address, such as gmail");
 
@@ -1961,17 +1956,50 @@ assert.strictEqual(clip("clipboard-clear").disabled, true);
   });
   assert.deepStrictEqual([part(0).toggle.textContent, part(1).toggle.textContent], ["Off", "On"]);
 
+  // Adding a Start here app on re persists startApps on re and refuses duplicates on another workspace,
+  // including Mac space/hyphen/underscore variants that standing.lua folds together.
+  part(1).startInput.value = "youtube-music";
+  press(part(1).startInput, "Enter");
+  assert.deepStrictEqual(lastWs().workspaceSettings.re, { askForName: true, startApps: ["youtube-music"], pinnedApps: [] });
+  assert.deepStrictEqual(started(1), ["youtube-music"]);
+  const beforeStartDup = sent.length;
+  part(0).startInput.value = "YouTube Music";
+  press(part(0).startInput, "Enter");
+  assert.match(ids["workspaces-error"].textContent, /already on re/);
+  assert.strictEqual(sent.length, beforeStartDup);
+  // ✕ removes it from re.
+  part(1).startList.children[0].children[1].listeners.click();
+  assert.deepStrictEqual(lastWs().workspaceSettings.re.startApps, []);
+
+  // Legacy home inApps excludes apps claimed on another workspace under Mac normalization,
+  // and editing home's Start here list succeeds without writing the claimed app back.
+  sandbox.tide.update({
+    clockFiles: [],
+    workspaceBase: { standing: ["in", "re"], inApps: ["Mail", "Google Chat"] },
+    workspaceFiles: { local: '{"workspaceSettings": {"re": {"startApps": ["google-chat"]}}}' },
+  });
+  assert.deepStrictEqual(started(0), ["Mail"]);
+  part(0).startList.children[0].children[1].listeners.click();
+  assert.deepStrictEqual(lastWs().workspaceSettings.in.startApps, []);
+
+  // Restore base state for the askForName / pinnedApps checks below.
+  sandbox.tide.update({
+    clockFiles: [],
+    workspaceBase: base,
+    workspaceFiles: { local: '{"muted": ["com.example.chat"], "workspaceSettings": {"re": {"askForName": true, "startApps": [], "pinnedApps": []}}}' },
+  });
+
   // On turns home's question on, and changing another leaves it on.
   part(0).toggle.listeners.click();
   assert.deepStrictEqual(lastWs().workspaceSettings, {
     in: { askForName: true, pinnedApps: [] },
-    re: { askForName: true, pinnedApps: [] },
+    re: { askForName: true, startApps: [], pinnedApps: [] },
   });
   assert.deepStrictEqual([part(0).toggle.textContent, part(0).toggle.getAttribute("aria-pressed")], ["On", "true"]);
   part(1).toggle.listeners.click();
   assert.deepStrictEqual(lastWs().workspaceSettings, {
     in: { askForName: true, pinnedApps: [] },
-    re: { askForName: false, pinnedApps: [] },
+    re: { askForName: false, startApps: [], pinnedApps: [] },
   });
   assert.strictEqual(part(0).toggle.textContent, "On");
 

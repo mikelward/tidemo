@@ -68,8 +68,8 @@ t.test("with no workspaceSettings in either file, it's unset, and then no worksp
     local s = load({ ["workspaces.json"] = '{"standing": ["in", "re"]}' })
     t.eq(s.workspaceSettings, nil)
     t.eq(standing.settings_of(nil), {})
-    t.eq(standing.setting(nil, "IN"), { askForName = false, pinnedApps = {} }, "home doesn't ask")
-    t.eq(standing.setting(nil, "re"), { askForName = false, pinnedApps = {} })
+    t.eq(standing.setting(nil, "IN"), { askForName = false, startApps = {}, pinnedApps = {} }, "home doesn't ask")
+    t.eq(standing.setting(nil, "re"), { askForName = false, startApps = {}, pinnedApps = {} })
 end)
 
 t.test("a .local file's workspaceSettings replaces the shared one whole", function()
@@ -78,9 +78,9 @@ t.test("a .local file's workspaceSettings replaces the shared one whole", functi
         ["workspaces.local.json"] = '{"workspaceSettings": {"re": {"askForName": true}}}',
     })
     t.eq(s.from.workspaceSettings, "workspaces.local.json")
-    t.eq(standing.setting(s.workspaceSettings, "in"), { askForName = false, pinnedApps = {} },
+    t.eq(standing.setting(s.workspaceSettings, "in"), { askForName = false, startApps = {}, pinnedApps = {} },
         "home isn't listed, so it doesn't ask")
-    t.eq(standing.setting(s.workspaceSettings, "RE"), { askForName = true, pinnedApps = {} },
+    t.eq(standing.setting(s.workspaceSettings, "RE"), { askForName = true, startApps = {}, pinnedApps = {} },
         "names match ignoring case; a missing field is off")
 end)
 
@@ -92,9 +92,13 @@ t.test("a workspaceSettings tide wouldn't take is an error at load, naming the s
     end
     local P = "workspaces.local.json: workspaceSettings"
     t.eq(err('["in"]'), P .. " must be an object, each key a workspace's name")
-    t.eq(err('{"in": true}'), P .. ': "in" must be an object, with askForName or pinnedApps')
-    t.eq(err('{"in": {"ask": true}}'), P .. ': "in": ask isn\'t a setting (askForName or pinnedApps)')
+    t.eq(err('{"in": true}'), P .. ': "in" must be an object, with askForName, startApps or pinnedApps')
+    t.eq(err('{"in": {"ask": true}}'), P .. ': "in": ask isn\'t a setting (askForName, startApps or pinnedApps)')
     t.eq(err('{"in": {"askForName": "yes"}}'), P .. ': "in": askForName must be true or false, not "yes"')
+    t.eq(err('{"in": {"startApps": "Gmail"}}'), P .. ': "in": startApps must be a list')
+    t.eq(err('{"in": {"startApps": ["Gmail", 3]}}'), P .. ': "in": startApps must list text, not 3 at 2')
+    t.eq(err('{"in": {"startApps": ["firefox"]}, "mu": {"startApps": ["firefox.desktop"]}}'),
+        P .. ': "mu": startApps lists "firefox.desktop", which is already on "in"')
     t.eq(err('{"in": {"pinnedApps": "Gmail"}}'), P .. ': "in": pinnedApps must be a list')
     t.eq(err('{"in": {"pinnedApps": ["Gmail", 3]}}'), P .. ': "in": pinnedApps must list text, not 3 at 2')
     t.eq(err('{"in": {}, "IN": {}}'), P .. ' names "IN" twice')
@@ -113,9 +117,46 @@ end)
 
 t.test("the settings page gets workspaceSettings as JSON, empty lists and objects kept", function()
     t.eq(standing.encode_settings({}, mute.quote), "{}")
-    local text = standing.encode_settings({ ["in"] = { askForName = true, pinnedApps = {} }, re = {} }, mute.quote)
-    t.eq(text, '{"in": {"askForName": true, "pinnedApps": []}, "re": {}}')
+    local text = standing.encode_settings({ ["in"] = { askForName = true, startApps = { "Mail" }, pinnedApps = {} }, re = {} }, mute.quote)
+    t.eq(text, '{"in": {"askForName": true, "startApps": ["Mail"], "pinnedApps": []}, "re": {}}')
     t.eq(json.decode(text)["in"].askForName, true)
+    t.eq(json.decode(text)["in"].startApps, { "Mail" })
+end)
+
+t.test("startApps routes arriving windows and launches to any workspace, skipping askForName, and excludes claimed apps from home's legacy inApps", function()
+    local a, wm, asked, launches = setup({
+        workspaces = { "in", "re" },
+        home_apps = { "Mail", "YouTube Music", "firefox" },
+        workspace_settings = {
+            ["in"] = { askForName = true },
+            mu = { startApps = { "youtube-music", "firefox.desktop" } },
+        },
+    })
+    -- Home inherits only unclaimed legacy home_apps.
+    t.eq(wm:ws_setting("in").startApps, { "Mail" })
+    t.eq(wm:start_workspace_named("YouTube Music"), "mu")
+    t.eq(wm:start_workspace_named("firefox"), "mu")
+    t.eq(wm:start_workspace_named("Mail"), "in")
+    -- Opening YouTube Music on asking workspace `in` places it on `mu` without prompting.
+    open(a, wm, 2, { app = "com.google.Chrome.app.ytm", name = "YouTube Music" })
+    t.eq(wm.windows[2].ws, "mu")
+    t.eq(asked, {})
+    -- Launching via the music app key targets `mu` without prompting.
+    local launched_env
+    wm:before_launch({ home_app = true, default = "youtube-music", app = "com.google.Chrome.app.ytm" }, function(env)
+        launched_env = env
+    end)
+    t.eq(launches, {})
+    t.eq(launched_env, { TIDE_WORKSPACE = "mu" })
+    -- Explicitly narrowing home's startApps stops a removed app's home_app key from forcing home.
+    local _, wm2, _, launches2 = setup({
+        workspaces = { "in", "re" },
+        workspace_settings = {
+            ["in"] = { askForName = true, startApps = { "Mail" } },
+        },
+    })
+    wm2:before_launch({ home_app = true, default = "youtube-music" }, function() end)
+    t.eq(#launches2, 1, "removed from home's explicit startApps, so launching on an asking workspace asks")
 end)
 
 -- askForName ---------------------------------------------------------------

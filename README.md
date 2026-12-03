@@ -242,28 +242,37 @@ tide.start({ home_apps = { "Mail", "Messages", "Calendar", "Music" } })
 ```
 
 `workspace_settings` is each workspace's own, as tide for Linux's `workspaceSettings`:
-whether a new window there asks for a name (`askForName`), and the apps,
+whether a new window there asks for a name (`askForName`), the apps that
+start at login and always open there (`startApps`), and the apps,
 by app name, whose windows stay open there (`pinnedApps`). Unset, no
-workspace asks and nothing is pinned; set, a workspace it doesn't list, or
-a field it leaves out, is off:
+workspace asks, starts extra apps (beyond home's `home_apps` / `inApps`
+fallback) or pins anything; set, a workspace it doesn't list, or a field
+it leaves out, is off:
 
 ```lua
-tide.start({ workspace_settings = { ["in"] = { askForName = true, pinnedApps = { "Gmail", "Google Chat" } } } })
+tide.start({
+  workspace_settings = {
+    ["in"] = { askForName = true, pinnedApps = { "Gmail", "Google Chat" } },
+    mu = { startApps = { "YouTube Music" } },
+  },
+})
 ```
 
 tide for Linux's `standing`, `inApps` and `workspaceSettings`, in
 `~/.config/tide/workspaces.json` and `workspaces.local.json`, take the place
 of `workspaces`, `home_apps` and `workspace_settings` where a file sets them,
 and Tide Settings' Workspaces section edits them.
-`inApps` can name Mac apps alongside tide for Linux's entries: names match ignoring
-case, with hyphens as spaces, and at login only the ones that are Mac apps
-start.
+`startApps` (and legacy `inApps` for home) can name Mac apps alongside tide
+for Linux's entries: names match ignoring case, any `.desktop` suffix, and
+with hyphens as spaces, and at login only the ones that are Mac apps or
+`~/scripts` launchers start.
 
 Any other window opening on a workspace whose `askForName` is on, none by
 default, asks for a workspace name, and so does a launch from there: Enter
 makes or uses the workspace and moves there, the one it's on included, and
 Esc closes the window, or launches where you are (Cmd+Return's Esc cancels
-it). Home's apps never ask. Any
+it). Apps configured in any workspace's `startApps` (or home's legacy `inApps`)
+never ask. Any
 window can be sent to "in". A pinned app's window stays open on its
 workspace: Super+Backspace and the prompt's Esc leave it open, and while it
 has focus Cmd+W, Cmd+Shift+W and Cmd+Q never reach it, with a notification

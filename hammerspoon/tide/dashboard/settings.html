@@ -389,7 +389,7 @@ body.settings {
   grid-template-columns: 1fr auto 92px auto;
 }
 /* A standing workspace, its edit pencil, note, up, down and remove;
-   a pattern, its note, up, down and remove; one of home's apps, then remove. */
+   a pattern, its note, up, down and remove; an auto-started or pinned app, then remove. */
 .settings #ws-list-standing li {
   grid-template-columns: 1fr auto 4em auto auto auto;
 }
@@ -410,13 +410,13 @@ body.settings {
 .settings #ws-list-namePatterns li {
   grid-template-columns: 1fr 4em auto auto auto;
 }
-.settings #ws-list-inApps li {
+.settings .ws-start li {
   grid-template-columns: 1fr auto;
 }
 .settings .ws-pinned li {
   grid-template-columns: 1fr auto;
 }
-/* A standing workspace's own settings: its name, its switch, its pins. */
+/* A standing workspace's own settings: its name, its switch, its auto-started apps, its pins. */
 .settings .ws-setting h3 {
   margin: 16px 0 4px;
   font-size: 13px;
@@ -901,15 +901,11 @@ body.settings {
 <h2>Open workspaces</h2>
 <ol id="ws-list-open"></ol>
 </div>
-<h2>Start on home</h2>
-<p class="note">Apps by name, such as Mail. They start at login.</p>
-<ol id="ws-list-inApps"></ol>
-<p class="add"><input id="ws-add-inApps" aria-label="Add one of home's apps" spellcheck="false"></p>
 <h2>Name from window title</h2>
 <ol id="ws-list-namePatterns"></ol>
 <p class="add"><input id="ws-add-namePatterns" aria-label="Add a name pattern" spellcheck="false"></p>
 <h2>Each workspace</h2>
-<p class="note">Pinned apps ignore close keys like Cmd+W.</p>
+<p class="note">Start here apps start at login and open on that workspace. Pinned apps ignore close keys like Cmd+W.</p>
 <div id="ws-settings"></div>
 <p class="error" id="workspaces-error" role="alert"></p>
 </section>

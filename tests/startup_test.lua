@@ -316,4 +316,30 @@ t.test("one of home's apps with no Mac app runs its launcher of that name", func
     })
 end)
 
+t.test("workspaces_at_login starts apps for any workspace once per login with their target workspace", function()
+    local s = settings()
+    local find = startup.home_finder(function(name)
+        return name == "Mail" and { path = "/System/Applications/Mail.app", bundle = "b.mail" } or nil
+    end, function(name)
+        return name == "youtube-music"
+    end)
+    local opened = {}
+    local ran = startup.workspaces_at_login({
+        { workspace = "in", apps = { "Mail" } },
+        { workspace = "mu", apps = { "youtube-music" } },
+    }, s, "login 1", function()
+        return false
+    end, function(app, ws)
+        opened[#opened + 1] = { target = app.run or app.path, ws = ws }
+    end, function() end, find)
+    t.eq(ran, true)
+    t.eq(opened, {
+        { target = "/System/Applications/Mail.app", ws = "in" },
+        { target = "youtube-music", ws = "mu" },
+    })
+    -- Same login does not start again.
+    t.eq(startup.workspaces_at_login({ { workspace = "mu", apps = { "youtube-music" } } }, s, "login 1",
+        function() return false end, function() error("should not run twice") end, function() end, find), false)
+end)
+
 t.done("startup_test")

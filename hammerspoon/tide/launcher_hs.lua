@@ -336,7 +336,7 @@ function M.run_row(tide, recency, item, fresh)
         for k, v in pairs(item.arg) do
             spec[k] = v
         end
-        spec.home_app = spec.home_app or tide.wm:home_app_named(item.title)
+        spec.target_ws = spec.target_ws or tide.wm:start_workspace_named(item.title)
         tide.wm.actions.app(tide.wm, spec, fresh)
     elseif item.kind == "app" and not item.path then
         -- One of tide's own, as Tide Settings is: a window manager
@@ -347,14 +347,14 @@ function M.run_row(tide, recency, item, fresh)
         -- forward with its workspace, as its app key would.
         local info = hs.application.infoForBundlePath(item.path)
         local bundle = info and info.CFBundleIdentifier
-        -- One of "in"'s apps launches from "in" without asking for a
-        -- workspace (SPEC.md §6.2).
-        local home_app = tide.wm:home_app_named(item.title)
+        -- An app in a workspace's startApps launches on that workspace
+        -- without asking for a workspace (SPEC.md §6.2).
+        local target_ws = tide.wm:start_workspace_named(item.title)
         if bundle then
             -- A running app opens a new window here, where it can.
-            tide.wm.actions.app(tide.wm, { bundle = bundle, name = item.title, home_app = home_app, new_window = true }, fresh)
+            tide.wm.actions.app(tide.wm, { bundle = bundle, name = item.title, target_ws = target_ws, new_window = true }, fresh)
         else
-            tide.wm:before_launch({ fresh = fresh, home_app = home_app, default = item.title }, function(env)
+            tide.wm:before_launch({ fresh = fresh, target_ws = target_ws, default = item.title }, function(env)
                 -- No bundle ID to say which app's window is the launch's.
                 tide.wm:grant(nil)
                 tide.adapter.open_app(item.path, env)

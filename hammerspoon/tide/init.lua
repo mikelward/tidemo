@@ -744,18 +744,25 @@ function M.start(config)
             self.adapter.launch({ run = command })
         end, self.adapter.log)
     end
-    -- Home's apps (SPEC.md §6.2): the list you set starts once a login, in
-    -- the background, before the list, which doesn't wait for them. From
+    -- Each workspace's startApps (SPEC.md §6.2), with home falling back to
+    -- legacy inApps / start()'s home_apps: starts once a login, in the
+    -- background, before the startup list, which doesn't wait for them. From
     -- tide's files, an entry that's no Mac app is tide's, and is skipped.
     -- Nothing here may stop tide loading.
     local ok_home, err_home = pcall(function()
-        if ws_settings and ws_settings.inApps then
-            startup.home_at_login(ws_settings.inApps, hs.settings, self.adapter.login(), function(app)
+        local file_ws = ws_settings and (ws_settings.inApps ~= nil or ws_settings.workspaceSettings ~= nil)
+        local ws_apps = standing.workspace_start_apps(
+            config.workspaces,
+            ws_settings and ws_settings.workspaceSettings or config.workspace_settings,
+            ws_settings and ws_settings.inApps or start_home_apps
+        )
+        if file_ws or config.workspace_settings ~= nil then
+            startup.workspaces_at_login(ws_apps, hs.settings, self.adapter.login(), function(app)
                 return app.bundle ~= nil and self.adapter.bundle_running(app.bundle)
-            end, function(app)
+            end, function(app, ws)
                 if app.run then
-                    -- As its app key runs it, landing on "in".
-                    self.wm.actions.app(self.wm, { run = app.run, home_app = true }, false)
+                    -- As its app key runs it, landing on `ws`.
+                    self.wm.actions.app(self.wm, { run = app.run, target_ws = ws }, false)
                 else
                     self.adapter.open_in_background(app.path)
                 end
@@ -766,8 +773,8 @@ function M.start(config)
         end
     end)
     if not ok_home then
-        self.adapter.log("Starting home's apps failed: " .. tostring(err_home))
-        self.adapter.notify("Starting home's apps failed: " .. tostring(err_home))
+        self.adapter.log("Starting workspace apps failed: " .. tostring(err_home))
+        self.adapter.notify("Starting workspace apps failed: " .. tostring(err_home))
     end
     -- Nothing here may stop tide loading.
     local function run_startup()

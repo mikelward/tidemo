@@ -36,8 +36,9 @@ import {
   formatValue, loadInput, shown as shownInput, stepped as steppedInput, withSetting as withInputSetting,
 } from "./tide-input.js";
 import {
-  ASK_LABEL, LISTS, PINNED_HINT, PINNED_LABEL, editedList, editedWorkspace, itemNote, movedItem, openAdHoc, renamedStanding,
-  withAskForName, withItem, withPinned, withoutItem, withoutPinned, workspaceHeading,
+  ASK_LABEL, LISTS, PINNED_HINT, PINNED_LABEL, START_HINT, START_LABEL, editedList, editedWorkspace, itemNote, movedItem,
+  openAdHoc, renamedStanding, withAskForName, withItem, withPinned, withStartApp, withoutItem, withoutPinned, withoutStartApp,
+  workspaceHeading, workspaceSections,
 } from "./tide-workspacepage.js";
 import { checkName, loadWorkspaceSettings, sameName, workspaceSetting } from "./tide-workspacenames.js";
 import {
@@ -1640,6 +1641,70 @@ function changeWorkspaces(key, fn) {
   return true;
 }
 
+// Normalized ownership key matching hammerspoon/tide/standing.lua's
+// start_app_key: web addresses by lowercase host (stripping optional userinfo
+// and port), app IDs/names with any `.desktop` suffix stripped and case,
+// spaces, hyphens and underscores folded together.
+function macStartAppKey(raw) {
+  const s = String(raw ?? "").trim();
+  const authority = s.match(/^https?:\/\/([^/?#\s]+)/i);
+  if (authority) {
+    const host = authority[1].replace(/^.*@/, "").replace(/:\d+$/, "");
+    if (host) return host.toLowerCase();
+  }
+  const stripped = s.replace(/\.desktop$/i, "");
+  const folded = stripped.toLowerCase().replace(/[\s_-]+/g, "-").replace(/^-|-$/g, "");
+  return folded || s.toLowerCase();
+}
+
+// Effective Start here list for `name`, matching standing.setting(): when
+// `name` is home and has no explicit startApps, legacy inApps excludes apps
+// claimed by another workspace under Mac normalization.
+function effectiveStartApps(settings, name) {
+  const setting = workspaceSetting(settings, name);
+  const home = settings.standing[0];
+  const all = settings.workspaceSettings ?? {};
+  const ownKey = Object.keys(all).find((k) => sameName(k, name));
+  if (ownKey !== undefined && Array.isArray(all[ownKey]?.startApps)) return setting.startApps;
+  if (home === undefined || !sameName(name, home)) return setting.startApps;
+  const claimed = new Set();
+  for (const other of Object.keys(all)) {
+    if (!sameName(other, home) && Array.isArray(all[other]?.startApps)) {
+      for (const a of all[other].startApps) claimed.add(macStartAppKey(a));
+    }
+  }
+  return setting.startApps.filter((a) => !claimed.has(macStartAppKey(a)));
+}
+
+// Whether `workspaceSettings` lists the same app (under Mac normalization) on
+// two workspaces, checking `editedName` first so the message names it.
+function macStartAppsConflict(workspaceSettings, editedName) {
+  if (!isObject(workspaceSettings)) return null;
+  const keys = Object.keys(workspaceSettings);
+  const editedKey = keys.find((k) => sameName(k, editedName));
+  if (editedKey !== undefined && Array.isArray(workspaceSettings[editedKey]?.startApps)) {
+    for (const other of keys) {
+      if (sameName(other, editedKey) || !Array.isArray(workspaceSettings[other]?.startApps)) continue;
+      for (const app of workspaceSettings[editedKey].startApps) {
+        if (workspaceSettings[other].startApps.some((a) => macStartAppKey(a) === macStartAppKey(app))) {
+          return `${app} is already on ${other}`;
+        }
+      }
+    }
+  }
+  const seen = new Map();
+  for (const k of keys.slice().sort()) {
+    if (!Array.isArray(workspaceSettings[k]?.startApps)) continue;
+    for (const app of workspaceSettings[k].startApps) {
+      const key = macStartAppKey(app);
+      const prev = seen.get(key);
+      if (prev !== undefined && !sameName(prev, k)) return `${app} is already on ${prev}`;
+      seen.set(key, k);
+    }
+  }
+  return null;
+}
+
 // A change to standing workspace `name`'s own settings, as tide's page makes
 // it: the first copies the workspaceSettings in effect, if any, into
 // workspaces.local.json.
@@ -1649,6 +1714,19 @@ function changeWorkspace(name, fn) {
     showWorkspacesError(r.error);
     return false;
   }
+  let parsed;
+  try {
+    parsed = JSON.parse(r.text);
+  } catch (err) {
+    console.error("tide settings: failed to parse edited workspaces JSON:", err);
+    showWorkspacesError("Could not validate workspace settings.");
+    return false;
+  }
+  const conflict = macStartAppsConflict(parsed.workspaceSettings, name);
+  if (conflict) {
+    showWorkspacesError(conflict);
+    return false;
+  }
   showWorkspacesError("");
   send({ writeWorkspaces: r.text });
   workspaceFiles = { ...workspaceFiles, local: r.text };
@@ -1656,17 +1734,20 @@ function changeWorkspace(name, fn) {
   return true;
 }
 
-// What's typed in each workspace's Pinned apps box, kept across a redraw.
+// What's typed in each workspace's Start here and Pinned apps boxes, kept across a redraw.
+const startDrafts = {};
 const pinnedDrafts = {};
 
-// Each standing workspace's section, home's marked: its "Open new windows
-// on a new workspace" switch (askForName) and its pinned apps.
+// Each workspace's section (standing + any extra workspaceSettings entries),
+// home's marked: its "New windows ask for a workspace" switch (askForName),
+// its auto-started apps ("Start here", startApps), and its pinned apps.
 function renderWorkspaceSettings(loaded, broken) {
   const box = document.getElementById("ws-settings");
   box.replaceChildren();
   if (broken) return;
-  loaded.settings.standing.forEach((name, i) => {
+  workspaceSections(loaded.settings).forEach((name, i) => {
     const setting = workspaceSetting(loaded.settings, name);
+    const startApps = effectiveStartApps(loaded.settings, name);
     const section = el("div");
     section.className = "ws-setting";
     section.append(el("h3", workspaceHeading(name, i)));
@@ -1677,7 +1758,37 @@ function renderWorkspaceSettings(loaded, broken) {
       () => changeWorkspace(name, (s) => withAskForName(s, !on))), `ws-ask-${i}`);
     toggle.setAttribute("aria-pressed", String(on));
     row.append(el("span", ASK_LABEL), toggle);
-    section.append(row, el("p", PINNED_LABEL));
+    section.append(row, el("p", START_LABEL));
+    const startList = el("ol");
+    startList.className = "ws-start";
+    if (startApps.length === 0) startList.append(el("li", "None yet."));
+    startApps.forEach((item, j) => {
+      const li = el("li");
+      li.append(el("span", item),
+        button("✕", `Stop starting ${item} on ${name}`, false,
+          () => changeWorkspace(name, (s) => withoutStartApp({ ...s, startApps: startApps.slice() }, j, item))));
+      startList.append(li);
+    });
+    const startAdd = el("p");
+    startAdd.className = "add";
+    const startInput = keyed(el("input"), `ws-start-${i}`);
+    startInput.placeholder = START_HINT;
+    startInput.setAttribute("aria-label", `Start an app on ${name}`);
+    startInput.setAttribute("spellcheck", "false");
+    startInput.value = startDrafts[name] ?? "";
+    startInput.addEventListener("input", () => {
+      startDrafts[name] = startInput.value;
+    });
+    startInput.addEventListener("keydown", (e) => {
+      if (e.key !== "Enter") return;
+      const typed = startInput.value;
+      delete startDrafts[name];
+      if (!changeWorkspace(name, (s) => withStartApp({ ...s, startApps: startApps.slice() }, typed))) {
+        startDrafts[name] = typed;
+      }
+    });
+    startAdd.append(startInput);
+    section.append(startList, startAdd, el("p", PINNED_LABEL));
     const list = el("ol");
     list.className = "ws-pinned";
     if (setting.pinnedApps.length === 0) list.append(el("li", "None yet."));
@@ -1727,6 +1838,10 @@ function commitStandingRename(i, item, typed) {
   if (r.unchanged) {
     renderWorkspaces();
     return true;
+  }
+  if (startDrafts[r.oldName] !== undefined && r.oldName !== r.newName) {
+    startDrafts[r.newName] = startDrafts[r.oldName];
+    delete startDrafts[r.oldName];
   }
   if (pinnedDrafts[r.oldName] !== undefined && r.oldName !== r.newName) {
     pinnedDrafts[r.newName] = pinnedDrafts[r.oldName];
