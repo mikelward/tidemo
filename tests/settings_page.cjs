@@ -1852,6 +1852,62 @@ assert.strictEqual(clip("clipboard-clear").disabled, true);
   sandbox.tide.workspacesError("scratch already exists");
   assert.strictEqual(ids["workspaces-error"].textContent, "scratch already exists");
 
+  // Open ad-hoc workspaces appear under Open workspaces with inline rename.
+  sandbox.tide.update({
+    clockFiles: [],
+    workspaceBase: base,
+    workspaceFiles: { local: '{"standing": ["in", "re"]}' },
+    openWorkspaces: ["in", "re", "scratch", "notes"],
+  });
+  assert.strictEqual(ids["ws-open-section"].hidden, false);
+  assert.deepStrictEqual(ids["ws-list-open"].children.map((li) => li.children[0].textContent), ["scratch", "notes"]);
+  sent.length = 0;
+  ids["ws-list-open"].children[0].children[1].listeners.click();
+  let openInput = ids["ws-list-open"].children[0].children[0];
+  assert.strictEqual(openInput.tag, "input");
+  assert.strictEqual(openInput.value, "scratch");
+  // Colliding with a standing or open workspace is refused.
+  openInput.value = "NOTES";
+  press(openInput, "Enter");
+  assert.match(ids["workspaces-error"].textContent, /notes already exists/);
+  assert.strictEqual(sent.length, 0);
+  // Valid ad-hoc rename sends renameWorkspace without text and updates the list.
+  openInput.value = "draft";
+  press(openInput, "Enter");
+  assert.strictEqual(ids["workspaces-error"].textContent, "");
+  assert.deepStrictEqual(sent.at(-1).renameWorkspace, { from: "scratch", to: "draft" });
+  assert.deepStrictEqual(ids["ws-list-open"].children.map((li) => li.children[0].textContent), ["draft", "notes"]);
+  // Section hides when no ad-hoc workspaces are open.
+  sandbox.tide.update({
+    clockFiles: [],
+    workspaceBase: base,
+    workspaceFiles: { local: '{"standing": ["in", "re"]}' },
+    openWorkspaces: ["in", "re"],
+  });
+  assert.strictEqual(ids["ws-open-section"].hidden, true);
+  // Live openWorkspaces updates show newly created ad-hoc rows, keep an
+  // active inline edit draft when another workspace changes, and hide again
+  // when all ad-hoc workspaces are pruned.
+  sandbox.tide.openWorkspaces(["in", "re", "scratch"]);
+  assert.strictEqual(ids["ws-open-section"].hidden, false);
+  assert.deepStrictEqual(ids["ws-list-open"].children.map((li) => li.children[0].textContent), ["scratch"]);
+  sent.length = 0;
+  ids["ws-list-open"].children[0].children[1].listeners.click();
+  openInput = ids["ws-list-open"].children[0].children[0];
+  openInput.value = "dr";
+  openInput.listeners.input();
+  sandbox.tide.openWorkspaces(["in", "re", "scratch", "notes"]);
+  assert.strictEqual(sent.length, 0);
+  assert.strictEqual(ids["ws-list-open"].children.length, 2);
+  assert.strictEqual(ids["ws-list-open"].children[0].children[0].tag, "input");
+  assert.strictEqual(ids["ws-list-open"].children[0].children[0].value, "dr");
+  assert.strictEqual(ids["ws-list-open"].children[1].children[0].textContent, "notes");
+  // External rename/pruning of the edited workspace ends editing cleanly.
+  sandbox.tide.openWorkspaces(["in", "re", "renamed", "notes"]);
+  assert.deepStrictEqual(ids["ws-list-open"].children.map((li) => li.children[0].textContent), ["renamed", "notes"]);
+  sandbox.tide.openWorkspaces(["in", "re"]);
+  assert.strictEqual(ids["ws-open-section"].hidden, true);
+
   // A pattern that doesn't compile or has no capture group is refused.
   const pat = ids["ws-add-namePatterns"];
   pat.value = "([A-Z]+";

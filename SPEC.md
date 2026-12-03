@@ -4147,7 +4147,10 @@ Each one names a workaround, or says there is none.
       (Enter to save, Esc to cancel): renaming updates `standing`, moves
       its `workspaceSettings` entry to the new name (using tide for
       Linux's `renamedStanding`), and renames the live workspace in place
-      after checking for collisions with any open workspace.
+      after checking for collisions with any open workspace. Below
+      **Always on the bar**, when any non-standing workspace is open,
+      **Open workspaces** lists each one in bar order with an edit pencil
+      for inline renaming in place.
     - An entry typed at a list's foot is added with Enter. One listed
       already, ignoring case, or one the files wouldn't take is refused,
       and the section says why: a name with quotes, a pattern that doesn't

@@ -36,10 +36,10 @@ import {
   formatValue, loadInput, shown as shownInput, stepped as steppedInput, withSetting as withInputSetting,
 } from "./tide-input.js";
 import {
-  ASK_LABEL, LISTS, PINNED_HINT, PINNED_LABEL, editedList, editedWorkspace, itemNote, movedItem, renamedStanding,
+  ASK_LABEL, LISTS, PINNED_HINT, PINNED_LABEL, editedList, editedWorkspace, itemNote, movedItem, openAdHoc, renamedStanding,
   withAskForName, withItem, withPinned, withoutItem, withoutPinned, workspaceHeading,
 } from "./tide-workspacepage.js";
-import { loadWorkspaceSettings, workspaceSetting } from "./tide-workspacenames.js";
+import { checkName, loadWorkspaceSettings, sameName, workspaceSetting } from "./tide-workspacenames.js";
 import {
   BAR_CHOICES, MODE_CHOICES, POSITION_CHOICES, WALLPAPER_COLORS, clockTime, dimStrength, formatDim, loadAppearance, locationRow,
   parseAppearance, resetLocation, withLocation, GALLERY_MODES, galleryCollections, galleryFiltered, galleryModeFor, galleryRows,
@@ -1710,8 +1710,11 @@ function renderWorkspaceSettings(loaded, broken) {
   });
 }
 
-// Which standing workspace row is currently being renamed inline, if any.
+// Which standing or open ad-hoc workspace row is currently being renamed inline.
 let editingStanding = null;
+let editingOpen = null;
+let openWorkspaces = [];
+let renderingWorkspaces = false;
 
 function commitStandingRename(i, item, typed) {
   const r = renamedStanding(workspaceShared(), workspaceText("local"), i, item, typed);
@@ -1735,6 +1738,99 @@ function commitStandingRename(i, item, typed) {
   return true;
 }
 
+function commitOpenRename(item, typed, standing) {
+  const checked = checkName(typed);
+  if (checked.error) {
+    showWorkspacesError(checked.error);
+    return false;
+  }
+  const newName = checked.name;
+  if (newName === item) {
+    editingOpen = null;
+    showWorkspacesError("");
+    renderWorkspaces();
+    return true;
+  }
+  const all = [...standing, ...openWorkspaces];
+  const clash = all.find((n) => !sameName(n, item) && sameName(n, newName));
+  if (clash !== undefined) {
+    showWorkspacesError(`${clash} already exists`);
+    return false;
+  }
+  editingOpen = null;
+  showWorkspacesError("");
+  send({ renameWorkspace: { from: item, to: newName } });
+  openWorkspaces = openWorkspaces.map((n) => (n === item ? newName : n));
+  renderWorkspaces();
+  return true;
+}
+
+function renderOpenWorkspaces(standing) {
+  const openSection = document.getElementById("ws-open-section");
+  const openList = document.getElementById("ws-list-open");
+  if (!openSection || !openList) return { focusRename: null, selectRename: false };
+  const adHoc = openAdHoc(openWorkspaces, standing);
+  if (editingOpen && !adHoc.includes(editingOpen.from)) editingOpen = null;
+  openSection.hidden = adHoc.length === 0;
+  let focusRename = null;
+  let selectRename = false;
+  const wasRendering = renderingWorkspaces;
+  renderingWorkspaces = true;
+  try {
+    openList.replaceChildren();
+    adHoc.forEach((item) => {
+      const li = el("li");
+      const editing = editingOpen && editingOpen.from === item;
+      if (editing) {
+        li.className = "editing";
+        const input = el("input");
+        const fresh = editingOpen.draft === undefined;
+        input.value = editingOpen.draft ?? item;
+        input.setAttribute("aria-label", `Rename ${item}`);
+        input.setAttribute("spellcheck", "false");
+        let settled = false;
+        input.addEventListener("input", () => {
+          if (editingOpen) editingOpen.draft = input.value;
+        });
+        input.addEventListener("keydown", (e) => {
+          if (e.key === "Escape") {
+            e.handled = true;
+            e.preventDefault?.();
+            e.stopPropagation?.();
+            settled = true;
+            editingOpen = null;
+            showWorkspacesError("");
+            renderWorkspaces();
+          } else if (e.key === "Enter") {
+            e.handled = true;
+            e.preventDefault?.();
+            if (commitOpenRename(item, input.value, standing)) settled = true;
+          }
+        });
+        input.addEventListener("blur", () => {
+          if (renderingWorkspaces || settled || !editingOpen || editingOpen.from !== item) return;
+          if (commitOpenRename(item, input.value, standing)) settled = true;
+        });
+        li.append(input);
+        focusRename = input;
+        selectRename = fresh;
+      } else {
+        li.append(el("span", item));
+        li.append(button("✎", `Rename ${item}`, false, () => {
+          showWorkspacesError("");
+          editingStanding = null;
+          editingOpen = { from: item };
+          renderWorkspaces();
+        }));
+      }
+      openList.append(li);
+    });
+  } finally {
+    renderingWorkspaces = wasRendering;
+  }
+  return { focusRename, selectRename };
+}
+
 function renderWorkspaces() {
   const loaded = loadWorkspaceSettings(workspaceShared(), workspaceText("local"));
   const broken = loaded.errors.length > 0;
@@ -1746,77 +1842,91 @@ function renderWorkspaces() {
       : "The defaults, or your init.lua's. A change saves this Mac's own list to workspaces.local.json.";
   if (broken) showWorkspacesError(`${loaded.errors.join("; ")}. Fix the file to change these here.`);
   let focusRename = null;
-  for (const l of LISTS) {
-    const list = document.getElementById(`ws-list-${l.key}`);
-    list.replaceChildren();
-    document.getElementById(`ws-add-${l.key}`).disabled = broken;
-    if (broken) continue;
-    const items = loaded.settings[l.key];
-    if (l.key === "standing" && editingStanding && items[editingStanding.index] !== editingStanding.from) {
-      editingStanding = null;
-    }
-    if (items.length === 0) list.append(el("li", "None yet."));
-    items.forEach((item, i) => {
-      const li = el("li");
-      const editing = l.key === "standing" && editingStanding && editingStanding.index === i;
-      if (editing) {
-        li.className = "editing";
-        const input = el("input");
-        input.value = editingStanding.draft ?? item;
-        input.setAttribute("aria-label", `Rename ${item}`);
-        input.setAttribute("spellcheck", "false");
-        let settled = false;
-        input.addEventListener("input", () => {
-          if (editingStanding) editingStanding.draft = input.value;
-        });
-        input.addEventListener("keydown", (e) => {
-          if (e.key === "Escape") {
-            e.handled = true;
-            e.preventDefault?.();
-            e.stopPropagation?.();
-            settled = true;
-            editingStanding = null;
-            showWorkspacesError("");
-            renderWorkspaces();
-          } else if (e.key === "Enter") {
-            e.handled = true;
-            e.preventDefault?.();
+  let selectRename = false;
+  renderingWorkspaces = true;
+  try {
+    for (const l of LISTS) {
+      const list = document.getElementById(`ws-list-${l.key}`);
+      list.replaceChildren();
+      document.getElementById(`ws-add-${l.key}`).disabled = broken;
+      if (broken) continue;
+      const items = loaded.settings[l.key];
+      if (l.key === "standing" && editingStanding && items[editingStanding.index] !== editingStanding.from) {
+        editingStanding = null;
+      }
+      if (items.length === 0) list.append(el("li", "None yet."));
+      items.forEach((item, i) => {
+        const li = el("li");
+        const editing = l.key === "standing" && editingStanding && editingStanding.index === i;
+        if (editing) {
+          li.className = "editing";
+          const input = el("input");
+          const fresh = editingStanding.draft === undefined;
+          input.value = editingStanding.draft ?? item;
+          input.setAttribute("aria-label", `Rename ${item}`);
+          input.setAttribute("spellcheck", "false");
+          let settled = false;
+          input.addEventListener("input", () => {
+            if (editingStanding) editingStanding.draft = input.value;
+          });
+          input.addEventListener("keydown", (e) => {
+            if (e.key === "Escape") {
+              e.handled = true;
+              e.preventDefault?.();
+              e.stopPropagation?.();
+              settled = true;
+              editingStanding = null;
+              showWorkspacesError("");
+              renderWorkspaces();
+            } else if (e.key === "Enter") {
+              e.handled = true;
+              e.preventDefault?.();
+              if (commitStandingRename(i, item, input.value)) settled = true;
+            }
+          });
+          input.addEventListener("blur", () => {
+            if (renderingWorkspaces || settled || !editingStanding || editingStanding.index !== i) return;
             if (commitStandingRename(i, item, input.value)) settled = true;
+          });
+          li.append(input);
+          focusRename = input;
+          selectRename = fresh;
+        } else {
+          li.append(el("span", item));
+          if (l.key === "standing") {
+            li.append(button("✎", `Rename ${item}`, false, () => {
+              showWorkspacesError("");
+              editingOpen = null;
+              editingStanding = { index: i, from: item };
+              renderWorkspaces();
+            }));
           }
-        });
-        input.addEventListener("blur", () => {
-          if (settled || !editingStanding || editingStanding.index !== i) return;
-          if (commitStandingRename(i, item, input.value)) settled = true;
-        });
-        li.append(input);
-        focusRename = input;
-      } else {
-        li.append(el("span", item));
-        if (l.key === "standing") {
-          li.append(button("✎", `Rename ${item}`, false, () => {
-            showWorkspacesError("");
-            editingStanding = { index: i, from: item };
-            renderWorkspaces();
-          }));
         }
-      }
-      if (l.ordered) {
-        const note = el("span", itemNote(l.key, i));
-        note.className = "ws-note";
-        li.append(
-          note,
-          button("↑", `Move ${item} up`, i === 0, () => changeWorkspaces(l.key, (xs) => movedItem(xs, i, item, -1))),
-          button("↓", `Move ${item} down`, i === items.length - 1, () => changeWorkspaces(l.key, (xs) => movedItem(xs, i, item, 1))),
-        );
-      }
-      li.append(button("✕", `Remove ${item}`, false, () => changeWorkspaces(l.key, (xs) => withoutItem(xs, i, item))));
-      list.append(li);
-    });
+        if (l.ordered) {
+          const note = el("span", itemNote(l.key, i));
+          note.className = "ws-note";
+          li.append(
+            note,
+            button("↑", `Move ${item} up`, i === 0, () => changeWorkspaces(l.key, (xs) => movedItem(xs, i, item, -1))),
+            button("↓", `Move ${item} down`, i === items.length - 1, () => changeWorkspaces(l.key, (xs) => movedItem(xs, i, item, 1))),
+          );
+        }
+        li.append(button("✕", `Remove ${item}`, false, () => changeWorkspaces(l.key, (xs) => withoutItem(xs, i, item))));
+        list.append(li);
+      });
+    }
+    const openFocus = renderOpenWorkspaces(loaded.settings.standing);
+    if (openFocus.focusRename) {
+      focusRename = openFocus.focusRename;
+      selectRename = openFocus.selectRename;
+    }
+    keepingFocus(() => renderWorkspaceSettings(loaded, broken));
+  } finally {
+    renderingWorkspaces = false;
   }
-  keepingFocus(() => renderWorkspaceSettings(loaded, broken));
   if (focusRename) {
     focusRename.focus();
-    focusRename.select?.();
+    if (selectRename) focusRename.select?.();
   }
 }
 
@@ -2832,6 +2942,7 @@ window.tide = {
     layoutBase = isObject(state.layoutBase) ? state.layoutBase : {};
     workspaceFiles = state.workspaceFiles ?? null;
     workspaceBase = isObject(state.workspaceBase) ? state.workspaceBase : {};
+    if ("openWorkspaces" in state) openWorkspaces = Array.isArray(state.openWorkspaces) ? state.openWorkspaces : [];
     clipboardCount = Number.isInteger(state.clipboardCount) ? state.clipboardCount : 0;
     const e = state.clipboardSettings;
     clipboardInEffect = e && typeof e.history === "boolean" && Number.isInteger(e.maxItems) && Number.isInteger(e.maxAgeDays) ? e : undefined;
@@ -2996,6 +3107,18 @@ window.tide = {
   },
   workspacesError(why) {
     showWorkspacesError(typeof why === "string" ? why : "");
+  },
+  // Live open workspaces alone, as workspaces are opened, renamed or pruned.
+  openWorkspaces(list) {
+    const next = Array.isArray(list) ? list : [];
+    if (JSON.stringify(next) === JSON.stringify(openWorkspaces)) return;
+    openWorkspaces = next;
+    const loaded = loadWorkspaceSettings(workspaceShared(), workspaceText("local"));
+    const openFocus = renderOpenWorkspaces(loaded.settings.standing);
+    if (openFocus.focusRename) {
+      openFocus.focusRename.focus();
+      if (openFocus.selectRename) openFocus.focusRename.select?.();
+    }
   },
   reveal(id) {
     startSearch();
