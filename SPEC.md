@@ -1220,16 +1220,20 @@ the home workspace, the first standing one (§6.1), which is "in" unless
     *(unverified)*. Which names stand for those four is a guess, to
     confirm: Mail, Gmail; Messages, Google Chat; Calendar, Google
     Calendar; Music, YouTube Music.
-  - The list is tide for Linux's `inApps` (§15), shared with tide for Linux, or `home_apps` in
-    `start()` where no file sets it. It names Mac apps as well as tide for Linux's
-    entries, and each desktop passes over the other's.
-  - **A list you set starts at login,** as tide for Linux's home starts its apps
-    (tide for Linux §6.5): once a login, told apart as Start at login's list is
-    (§15), each app by name with `open -g -a`, so none takes focus, in
-    order, and before that list, which doesn't wait for them. An app
-    already running isn't opened again, and one that won't open is a
-    notification naming it. The two keep their logins apart, so a list
-    file that can't be read doesn't hold home's apps back.
+  - Any workspace can list apps that start and open there, in
+    `workspaceSettings`' `startApps` (§15). For home, an unset `startApps`
+    falls back to tide for Linux's legacy `inApps` (or `home_apps` in
+    `start()` where no file sets it), excluding any app claimed by another
+    workspace's `startApps`. Entries name Mac apps as well as tide for
+    Linux's entries, and each desktop passes over the other's.
+  - **A list you set starts at login,** as tide for Linux starts each
+    workspace's `startApps` (tide for Linux §6.5): once a login, told
+    apart as Start at login's list is (§15), each app by name with
+    `open -g -a`, so none takes focus, in order, and before that list,
+    which doesn't wait for them. An app already running isn't opened
+    again, and one that won't open is a notification naming it. The two
+    keep their logins apart, so a list file that can't be read doesn't
+    hold workspace apps back.
     - **tide's default list starts nothing.** It names a Mac app and a
       web app for each of the four, so it would open both, including
       Mail's and Messages' first-run setup on a Mac that uses Google's
@@ -1238,14 +1242,15 @@ the home workspace, the first standing one (§6.1), which is "in" unless
       for Linux §6.5). An entry that names a Mac app opens it, Chrome's
       installed web apps included. One that doesn't, but names a launcher
       in `~/scripts` such as `google-chat`, runs it as its app key does,
-      from "in" without asking for a workspace (`startup.home_finder`). A
-      web address matches nothing: a `chrome --app=URL` window on a Mac is
-      Google Chrome's own, which tide can't tell from a browser window.
+      on its configured workspace without asking for a workspace
+      (`startup.home_finder`). A web address matches nothing: a
+      `chrome --app=URL` window on a Mac is Google Chrome's own, which
+      tide can't tell from a browser window.
   - A web app open in a plain Chrome tab isn't its app. Only the installed
     web app's own window counts.
   - Any window can be sent to "in", and every prompt offers "in". So a
     window or launch you name "in" stays there.
-  - Moving one of "in"'s windows elsewhere by hand is allowed: the rule
+  - Moving one of an app's windows elsewhere by hand is allowed: the rule
     says where they open, not where they must stay *(a guess, to
     confirm)*.
 - **Each workspace has settings of its own,** tide for Linux's `workspaceSettings`
@@ -1253,17 +1258,23 @@ the home workspace, the first standing one (§6.1), which is "in" unless
   - **`askForName`:** whether a new window there asks for a workspace's
     name, below, and whether a launch from there does. Tide Settings
     calls it "New windows ask for a workspace".
+  - **`startApps`:** the apps that start at login and open on that
+    workspace (above). An app can appear in at most one workspace's
+    `startApps`. For home, an unset `startApps` falls back to legacy
+    `inApps` / `home_apps` (excluding apps claimed by another workspace).
   - **`pinnedApps`:** the apps whose windows stay open there (Pinned apps,
     below).
   - With no `workspaceSettings` in either file, nor `workspace_settings`
     in `start()`, it's tide for Linux's default: no workspace asks, and
     nothing is pinned. "in" used to ask by default. A prompt for every new
     window got in the way, so now it's off until you turn it on.
-  - A workspace it doesn't list, or a field it leaves out, is off.
+  - A workspace it doesn't list, or a field it leaves out, is off (except
+    home's `inApps` / `home_apps` fallback).
 - **Any other window opening on a workspace that asks asks for a name.**
   That includes a link a browser opens as a new window.
-  - One of "in"'s apps never asks: its window goes to "in", wherever you
-    are.
+  - An app in any workspace's `startApps` (or home's `inApps` /
+    `home_apps` fallback) never asks: its window goes to its configured
+    workspace, wherever you are.
   - Dialogs and other windows that follow a parent (§5.1), and
     picture-in-picture (§5.5), don't ask: they go where their parent is.
   - The prompt is an `hs.chooser` listing the existing names, with a
@@ -4077,27 +4088,29 @@ Each one names a workaround, or says there is none.
       doesn't parse can't be changed here until it's fixed.
     - A change takes effect at the next login: the list already ran in
       this one (above).
-- **The standing workspaces, home's apps and each workspace's own settings
-  are tide for Linux's settings,** `standing`, `inApps` and `workspaceSettings` in
-  `workspaces.json` and `workspaces.local.json` (tide for Linux §6.5, §16), so one
-  file serves both desktops.
+- **The standing workspaces, legacy home apps and each workspace's own
+  settings are tide for Linux's settings,** `standing`, `inApps` and
+  `workspaceSettings` in `workspaces.json` and `workspaces.local.json`
+  (tide for Linux §6.5, §16), so one file serves both desktops.
   - A `.local` file's replaces the shared one's whole (tide for Linux §16.1): the
     lists, and `workspaceSettings` too, so a Mac's is exactly what it says.
   - Where no file sets one, `start()`'s stands in: `workspaces`, a list of
     names, `{ "in", "re", "oc", "me" }` by default (§6.1), `home_apps`, a
     list of app names, tide's eight by default (§6.2), and
     `workspace_settings`, a table as tide for Linux's `workspaceSettings`, `{ ["in"]
-    = { askForName = true, pinnedApps = { "Gmail" } } }`, unset by default:
-    no workspace asks and nothing is pinned (§6.2).
+    = { askForName = true, startApps = { "Mail" }, pinnedApps = { "Gmail" } } }`,
+    unset by default: no workspace asks, starts extra apps (beyond home's
+    `home_apps` / `inApps` fallback) or pins anything (§6.2).
   - `workspaceSettings` is checked as tide for Linux checks it: a key that isn't a
     workspace's name, one named twice ignoring case, a field other than
-    `askForName` and `pinnedApps`, an `askForName` that isn't `true` or
-    `false`, or a `pinnedApps` that isn't a list of text, is an error at
-    load, naming the file and the setting, and the last good settings
-    stay. `start()`'s is checked the same way when tide starts, naming
-    `workspace_settings`. A JSON decoder can't tell `[]` from `{}`, so an
-    empty list passes as an empty `workspaceSettings` here, where tide for Linux
-    would refuse it.
+    `askForName`, `startApps` and `pinnedApps`, an `askForName` that isn't
+    `true` or `false`, a `startApps` or `pinnedApps` that isn't a list of
+    text, or an app listed in two workspaces' `startApps` (normalized), is
+    an error at load, naming the file and the setting, and the last good
+    settings stay. `start()`'s is checked the same way when tide starts,
+    naming `workspace_settings`. A JSON decoder can't tell `[]` from `{}`,
+    so an empty list passes as an empty `workspaceSettings` here, where
+    tide for Linux would refuse it.
   - They're checked as tide for Linux checks them. An empty `standing`, a name in it
     twice (ignoring case), one with quotes, backslashes, `@` or control
     characters, space around it or over 32 characters, or an `inApps`
@@ -4108,38 +4121,42 @@ Each one names a workaround, or says there is none.
   - A change applies at once, as tide for Linux's does. The first standing workspace
     is home from then on: made if it isn't yet, and first on the bar. The
     old home is an ordinary workspace, removed once it's empty and hidden.
-    Windows stay where they are, since home's apps say where a window
-    opens, not where it must stay.
-  - **`inApps` names Mac apps as well as tide for Linux's entries.** tide matches a
-    window's app name against each entry ignoring case, and with spaces,
-    hyphens and underscores alike, so tide for Linux's `google-chat` is the Mac's
-    Google Chat app too *(a guess, to confirm)*. tide for Linux's web addresses match
-    nothing here (§6.2), and a Mac app's name with spaces is a window class
-    on tide for Linux, which starts nothing there.
-  - **The files' list starts at login,** as a list set in `start()` does
-    (§6.2), but only the entries that are a Mac app. tide looks for each,
-    as written and with hyphens as spaces, in `/Applications`,
-    `/System/Applications`, `~/Applications` and Chrome's
-    `~/Applications/Chrome Apps.localized`, and opens what it finds with
-    `open -g -a`. An entry that finds none is tide for Linux's, so it's skipped, and
-    the log says so, not a notification. One already running, by its
-    bundle ID, isn't opened again.
+    Windows stay where they are, since `startApps` / `inApps` say where a
+    window opens, not where it must stay.
+  - **`startApps` and `inApps` name Mac apps as well as tide for Linux's entries.**
+    tide matches a window's app name against each entry ignoring case, any
+    `.desktop` suffix, and with spaces, hyphens and underscores alike, so
+    tide for Linux's `google-chat` is the Mac's Google Chat app too *(a
+    guess, to confirm)*. tide for Linux's web addresses match nothing here
+    (§6.2), and a Mac app's name with spaces is a window class on tide for
+    Linux, which starts nothing there.
+  - **The files' `startApps` (and home's legacy `inApps`) start at login,**
+    as a list set in `start()` does (§6.2), but only the entries that are a
+    Mac app or `~/scripts` launcher. tide looks for each, as written and
+    with hyphens as spaces, in `/Applications`, `/System/Applications`,
+    `~/Applications` and Chrome's `~/Applications/Chrome Apps.localized`,
+    and opens what it finds with `open -g -a` (or runs a `~/scripts`
+    launcher targeting that workspace). An entry that finds none is tide
+    for Linux's, so it's skipped, and the log says so, not a notification.
+    One already running, by its bundle ID, isn't opened again.
   - **Tide Settings' Workspaces section** edits them, as tide for Linux's
     Workspaces page does, with tide for Linux's own `workspacepage.mjs`,
     `workspacenames.mjs`, `fuzzy.mjs` and `span.mjs`, copied unchanged as
     `dashboard/tide-workspacepage.js`, `tide-workspacenames.js`,
     `tide-fuzzy.js` and `tide-span.js` (`make check-tide`).
-    - It lists `standing`, `inApps` and `namePatterns` (§6.2), as the
-      files in effect have them, or `start()`'s or tide's defaults where
-      they set none. The first standing workspace is marked home.
-    - Below them, each standing workspace has a section of its own, home's
-      marked: a "New windows ask for a workspace" switch, its
-      `askForName`, and its pinned apps, each with a ✕, over a box that
-      pins one with Enter. The first change copies the `workspaceSettings`
-      in effect into `workspaces.local.json`, as a list's first change
-      does, so changing one workspace leaves the others as they were. It's
-      tide for Linux's own `editedWorkspace`, `withAskForName`,
-      `withPinned` and `withoutPinned`.
+    - It lists `standing` and `namePatterns` (§6.2), as the files in effect
+      have them, or `start()`'s or tide's defaults where they set none. The
+      first standing workspace is marked home.
+    - Below them, each standing workspace (and any extra workspace in
+      `workspaceSettings`) has a section of its own, home's marked: a "New
+      windows ask for a workspace" switch (`askForName`), its auto-started
+      apps ("Start here", `startApps`), and its pinned apps (`pinnedApps`),
+      each with a ✕ over a box that adds one with Enter. The first change
+      copies the `workspaceSettings` in effect into `workspaces.local.json`,
+      as a list's first change does, so changing one workspace leaves the
+      others as they were. It's tide for Linux's own `editedWorkspace`,
+      `withAskForName`, `withStartApp`, `withoutStartApp`, `withPinned` and
+      `withoutPinned`.
     - The standing workspaces and the patterns, whose order counts, have
       arrows that move one; each entry has a ✕ that takes it out. Moving
       another first makes it home. Each standing workspace also has an

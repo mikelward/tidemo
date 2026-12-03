@@ -73,7 +73,8 @@ end
 -- `workspace_settings` for one set there), can't be taken, or nil, as tide's
 -- workspaceSettingsError says it: an object whose keys are workspaces'
 -- names, each once ignoring case, and whose values set only askForName,
--- true or false, and pinnedApps, a list of text.
+-- true or false, and startApps / pinnedApps, lists of text (with no app
+-- listed in two workspaces' startApps).
 function M.settings_problem(value, key)
     key = key or "workspaceSettings"
     if not is_object(value) then
@@ -89,6 +90,7 @@ function M.settings_problem(value, key)
     -- In one order, so the same file always says the same.
     table.sort(keys)
     local seen = {}
+    local seen_start = {}
     for _, name in ipairs(keys) do
         local named = key .. ": " .. quoted(name)
         local why = name_problem(name)
@@ -102,16 +104,29 @@ function M.settings_problem(value, key)
         seen[f] = name
         local v = value[name]
         if not is_object(v) then
-            return named .. " must be an object, with askForName or pinnedApps"
+            return named .. " must be an object, with askForName, startApps or pinnedApps"
         end
         for field in pairs(v) do
-            if field ~= "askForName" and field ~= "pinnedApps" then
-                return named .. ": " .. tostring(field) .. " isn't a setting (askForName or pinnedApps)"
+            if field ~= "askForName" and field ~= "startApps" and field ~= "pinnedApps" then
+                return named .. ": " .. tostring(field) .. " isn't a setting (askForName, startApps or pinnedApps)"
             end
         end
         if v.askForName ~= nil and type(v.askForName) ~= "boolean" then
             return named .. ": askForName must be true or false, not "
                 .. (type(v.askForName) == "string" and quoted(v.askForName) or tostring(v.askForName))
+        end
+        if v.startApps ~= nil then
+            why = problem(named .. ": startApps", v.startApps)
+            if why then
+                return why
+            end
+            for _, app in ipairs(v.startApps) do
+                local app_k = M.start_app_key(app)
+                if seen_start[app_k] and fold(seen_start[app_k]) ~= f then
+                    return named .. ": startApps lists " .. quoted(app) .. ", which is already on " .. quoted(seen_start[app_k])
+                end
+                seen_start[app_k] = name
+            end
         end
         if v.pinnedApps ~= nil then
             why = problem(named .. ": pinnedApps", v.pinnedApps)
@@ -133,23 +148,88 @@ function M.settings_of(all)
     return all
 end
 
--- One workspace's settings, { askForName, pinnedApps }, as tide's
--- workspaceSetting has them: its entry's, the name matched ignoring case. A
--- workspace with no entry, or a field the entry doesn't set, doesn't ask
--- and pins nothing.
-function M.setting(all, name)
+-- One workspace's settings, { askForName, startApps, pinnedApps }, as tide's
+-- workspaceSetting has them: its entry's, the name matched ignoring case.
+-- When `home` and `in_apps` are given and `name` is home with no explicit
+-- startApps, startApps falls back to `in_apps` excluding any app claimed by
+-- another workspace's startApps.
+function M.setting(all, name, home, in_apps)
     local want = name and fold(name)
-    for k, v in pairs(M.settings_of(all)) do
+    local ws_all = M.settings_of(all)
+    local found
+    for k, v in pairs(ws_all) do
         if want and fold(k) == want then
-            return { askForName = v.askForName == true, pinnedApps = v.pinnedApps or {} }
+            found = v
+            break
         end
     end
-    return { askForName = false, pinnedApps = {} }
+    local start_apps
+    if found and found.startApps ~= nil then
+        start_apps = found.startApps
+    elseif want and home and want == fold(home) and type(in_apps) == "table" then
+        local claimed = {}
+        local home_fold = fold(home)
+        for other, ov in pairs(ws_all) do
+            if fold(other) ~= home_fold and type(ov.startApps) == "table" then
+                for _, a in ipairs(ov.startApps) do
+                    claimed[M.start_app_key(a)] = true
+                end
+            end
+        end
+        start_apps = {}
+        for _, a in ipairs(in_apps) do
+            if not claimed[M.start_app_key(a)] then
+                start_apps[#start_apps + 1] = a
+            end
+        end
+    else
+        start_apps = {}
+    end
+    return {
+        askForName = found ~= nil and found.askForName == true,
+        startApps = start_apps,
+        pinnedApps = (found and found.pinnedApps) or {},
+    }
+end
+
+-- Every workspace that has apps configured to start and open there, in
+-- standing order followed by sorted extra workspaceSettings keys:
+-- {{ workspace = name, apps = list }, ...}. Home falls back to `in_apps`
+-- when its own startApps isn't set.
+function M.workspace_start_apps(standing_list, all, in_apps)
+    local out, seen = {}, {}
+    local home = standing_list and standing_list[1]
+    local function add(ws)
+        if not ws or ws == "" then
+            return
+        end
+        local f = fold(ws)
+        if seen[f] then
+            return
+        end
+        seen[f] = true
+        local apps = M.setting(all, ws, home, in_apps).startApps
+        if #apps > 0 then
+            out[#out + 1] = { workspace = ws, apps = apps }
+        end
+    end
+    for _, ws in ipairs(standing_list or {}) do
+        add(ws)
+    end
+    local extra = {}
+    for k in pairs(M.settings_of(all)) do
+        extra[#extra + 1] = k
+    end
+    table.sort(extra)
+    for _, ws in ipairs(extra) do
+        add(ws)
+    end
+    return out
 end
 
 -- `all`, workspaceSettings, as JSON for the settings page: an object even
--- when empty, and each pinnedApps a list, which an encoder can't tell from
--- an empty object. `quote` makes a JSON string (mute.quote).
+-- when empty, and each startApps / pinnedApps a list, which an encoder can't
+-- tell from an empty object. `quote` makes a JSON string (mute.quote).
 function M.encode_settings(all, quote)
     local keys = {}
     for k in pairs(all) do
@@ -161,6 +241,13 @@ function M.encode_settings(all, quote)
         local v, fields = all[k], {}
         if v.askForName ~= nil then
             fields[#fields + 1] = '"askForName": ' .. tostring(v.askForName == true)
+        end
+        if v.startApps ~= nil then
+            local apps = {}
+            for i, a in ipairs(v.startApps) do
+                apps[i] = quote(a)
+            end
+            fields[#fields + 1] = '"startApps": [' .. table.concat(apps, ", ") .. "]"
         end
         if v.pinnedApps ~= nil then
             local apps = {}
@@ -389,6 +476,23 @@ end
 -- --app window and tide can't tell from a browser's (SPEC.md §6.2).
 function M.is_url(entry)
     return tostring(entry or ""):match("^[Hh][Tt][Tt][Pp][Ss]?://") ~= nil
+end
+
+-- Normalized ownership key for a startApps / inApps entry: web addresses by
+-- lowercase host, app IDs/names with any `.desktop` suffix stripped and case,
+-- spaces, hyphens and underscores folded (app_key).
+function M.start_app_key(entry)
+    local s = tostring(entry or ""):match("^%s*(.-)%s*$")
+    local authority = s:match("^[Hh][Tt][Tt][Pp][Ss]?://([^/?#%s]+)")
+    if authority then
+        local host = authority:gsub("^.*@", ""):gsub(":%d+$", "")
+        if host ~= "" then
+            return host:lower()
+        end
+    end
+    local stripped = s:gsub("%.[Dd][Ee][Ss][Kk][Tt][Oo][Pp]$", "")
+    local k = M.app_key(stripped)
+    return k ~= "" and k or s:lower()
 end
 
 -- The names an `inApps` entry may have as a Mac app's bundle, to look for at

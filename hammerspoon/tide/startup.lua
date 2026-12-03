@@ -182,7 +182,36 @@ end
 -- finds none: the list names tide's programs and web addresses too
 -- (SPEC.md §6.2). One that throws is logged, and the rest still start.
 function M.start_home(names, running, open, log, find)
+    local entries = {}
     for _, name in ipairs(names) do
+        entries[#entries + 1] = { name = name }
+    end
+    return M.start_workspaces(entries, running, function(app)
+        open(app)
+    end, log, find)
+end
+
+-- Flattens per-workspace startApps (`{{ workspace, apps }, ...}`) into
+-- `{{ name, workspace }, ...}`, deduplicating by trimmed lowercase name.
+function M.workspace_starts(workspace_apps)
+    local out, seen = {}, {}
+    for _, entry in ipairs(workspace_apps or {}) do
+        for _, name in ipairs(entry.apps or {}) do
+            local key = tostring(name):match("^%s*(.-)%s*$"):lower()
+            if key ~= "" and not seen[key] then
+                seen[key] = true
+                out[#out + 1] = { name = name, workspace = entry.workspace }
+            end
+        end
+    end
+    return out
+end
+
+-- Opens each workspace's configured apps that aren't running, in order,
+-- calling `open(app, entry.workspace)`.
+function M.start_workspaces(entries, running, open, log, find)
+    for _, entry in ipairs(entries) do
+        local name = entry.name
         local ok, err = pcall(function()
             local app = name
             if find then
@@ -195,11 +224,11 @@ function M.start_home(names, running, open, log, find)
             if running(app) then
                 log(name .. " is running already, so not starting it again")
             else
-                open(app)
+                open(app, entry.workspace)
             end
         end)
         if not ok then
-            log("couldn't start " .. name .. ": " .. tostring(err))
+            log("couldn't start " .. tostring(name) .. ": " .. tostring(err))
         end
     end
 end
@@ -231,6 +260,18 @@ function M.home_at_login(configured, settings, login, running, open, log, find)
     end
     settings.set(M.HOME_SETTINGS_KEY, login)
     M.start_home(names, running, open, log, find)
+    return true
+end
+
+-- Per-workspace startApps at login: once a login (`login`), sharing
+-- HOME_SETTINGS_KEY so reloads never duplicate launches.
+function M.workspaces_at_login(workspace_apps, settings, login, running, open, log, find)
+    local entries = M.workspace_starts(workspace_apps)
+    if #entries == 0 or not M.due(settings.get(M.HOME_SETTINGS_KEY), login) then
+        return false
+    end
+    settings.set(M.HOME_SETTINGS_KEY, login)
+    M.start_workspaces(entries, running, open, log, find)
     return true
 end
 

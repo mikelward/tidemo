@@ -53,6 +53,14 @@ local function layout_equal(a, b)
 end
 M.__index = M
 
+local function copy_list(list)
+    local out = {}
+    for i, v in ipairs(list or {}) do
+        out[i] = v
+    end
+    return out
+end
+
 local function remove_value(list, v)
     for i = #list, 1, -1 do
         if list[i] == v then
@@ -347,6 +355,7 @@ function M.new(adapter, config)
         start_rules = rules.check(config.rules or {}, "rules"),
         float_rules = {},
         home_apps = M.check_home_apps(config.home_apps or M.HOME_APPS),
+        home_apps_list = copy_list(config.home_apps or M.HOME_APPS),
         -- Each workspace's own settings (SPEC.md §6.2): tide's
         -- workspaceSettings, or nil for its default, none asking.
         workspace_settings = M.check_workspace_settings(config.workspace_settings),
@@ -688,22 +697,44 @@ function M:listed()
     return out, made
 end
 
--- Whether the app called `name` is one of home's apps: ignoring case, and
--- with spaces and hyphens alike, so tide's `google-chat` is Google Chat
--- (standing.app_key).
+-- The workspace configured for the app called `name` via startApps (or home's
+-- legacy home_apps fallback), ignoring case and with spaces and hyphens alike
+-- (standing.app_key), or nil.
+function M:start_workspace_named(name)
+    if name == nil then
+        return nil
+    end
+    local key = standing_mod.start_app_key(name)
+    for _, entry in ipairs(standing_mod.workspace_start_apps(self.standing, self.workspace_settings, self.home_apps_list)) do
+        for _, app in ipairs(entry.apps) do
+            if standing_mod.start_app_key(app) == key then
+                return entry.workspace
+            end
+        end
+    end
+    return nil
+end
+
+-- The workspace configured for window `w` via startApps (or home's legacy
+-- home_apps fallback), by its app's name, or nil.
+function M:start_workspace(w)
+    return w ~= nil and self:start_workspace_named(w.name) or nil
+end
+
+-- Whether the app called `name` is configured to start on any workspace.
 function M:home_app_named(name)
-    return name ~= nil and self.home_apps[standing_mod.app_key(name)] == true
+    return self:start_workspace_named(name) ~= nil
 end
 
--- Whether window `w` is one of home's apps, by its app's name.
+-- Whether window `w` is configured to start on any workspace, by its app's name.
 function M:is_home_app(w)
-    return w ~= nil and self:home_app_named(w.name)
+    return self:start_workspace(w) ~= nil
 end
 
--- Workspace `name`'s own settings, { askForName, pinnedApps } (SPEC.md
--- §6.2): tide's workspaceSettings, matched ignoring case.
+-- Workspace `name`'s own settings, { askForName, startApps, pinnedApps }
+-- (SPEC.md §6.2): tide's workspaceSettings, matched ignoring case.
 function M:ws_setting(name)
-    return standing_mod.setting(self.workspace_settings, name)
+    return standing_mod.setting(self.workspace_settings, name, self.home, self.home_apps_list)
 end
 
 -- Whether a new window on workspace `name`, or a launch from it, asks for a
@@ -830,6 +861,7 @@ function M:set_workspaces(list, home_apps)
     end
     self.standing = new
     self.home_apps = apps
+    self.home_apps_list = copy_list(home_apps)
     self.home = existing(new[1]) or new[1]
     self.names = { self.home }
     local taken = { [M.fold(self.home)] = true }
@@ -1401,8 +1433,10 @@ function M:add(id)
     if saved and saved.ws then
         placed = "its place from before"
         -- tide restarted, or the app relaunched: the window goes back where
-        -- it was. One of home's apps from a numbered state goes home.
-        w.ws = (saved.numbered and self:is_home_app(w)) and self.home or saved.ws
+        -- it was. An app configured to start on a workspace from a numbered
+        -- state goes to that workspace.
+        local sw = self:start_workspace(w)
+        w.ws = (saved.numbered and sw) and sw or saved.ws
         w.mine = saved.mine
         -- Where it was before a park, if the last run left it parked.
         w.park_frame = type(saved.frame) == "table" and saved.frame.w and copy_box(saved.frame) or nil
@@ -1437,14 +1471,16 @@ function M:add(id)
         placed = "a dialog goes where its window is"
         w.ws = self:parent_ws(id, f)
         w.mine = f.minimized or false
-    elseif self:is_home_app(w) then
-        -- Home's apps always open there (SPEC.md §6.2), on the display a
-        -- launch of one was made from.
-        placed = "one of home's apps"
-        w.ws = self.home
+    elseif self:start_workspace(w) then
+        -- Apps configured in a workspace's startApps (or home's legacy
+        -- home_apps) always open on that workspace (SPEC.md §6.2), on the
+        -- display a launch of one was made from.
+        local target = self:start_workspace(w)
+        placed = "one of " .. target .. "'s apps"
+        w.ws = self:ensure_ws(target)
         w.mine = f.minimized or false
         -- Only a launch of its own app: a helper's launch, for any app,
-        -- is for the helper's window, not one of home's that opens meanwhile.
+        -- is for the helper's window, not a startApps window that opens meanwhile.
         local l = self:launched_to(w, true, "exact")
         if l then
             self:launched_on(w, l, kind)
@@ -1477,7 +1513,7 @@ function M:add(id)
     -- parent is, and a window coming back to its place, or launched to the
     -- workspace you named, doesn't ask.
     if self.ready and kind == "tile" and self:asks_for_name(w.ws) and not (saved and saved.ws) and not launched
-        and not self:is_home_app(w) then
+        and not self:start_workspace(w) then
         self.asking[#self.asking + 1] = { window = id, ws = w.ws }
     end
     if kind == "float" then
@@ -2960,12 +2996,28 @@ function M:before_launch(opts, go)
     -- switch to the workspace named focuses one of its windows.
     opts.screen = opts.screen or self:current_screen()
     local cur = self:current_ws()
-    local ask = opts.fresh or (self:asks_for_name(cur) and not opts.home_app)
-    -- One of home's apps opens on home, wherever you launch it from
-    -- (SPEC.md §6.2), even run by a helper whose window tide can't tell
-    -- is that app's.
-    if opts.home_app and not opts.fresh then
-        cur = self.home
+    local target = opts.target_ws
+    if not target and opts.default then
+        target = self:start_workspace_named(opts.default)
+    end
+    if not target and opts.home_app then
+        local explicit = false
+        for k, v in pairs(standing_mod.settings_of(self.workspace_settings)) do
+            if M.fold(k) == M.fold(self.home) and v.startApps ~= nil then
+                explicit = true
+                break
+            end
+        end
+        if not explicit then
+            target = self.home
+        end
+    end
+    local ask = opts.fresh or (self:asks_for_name(cur) and not target)
+    -- An app in a workspace's startApps (or home's legacy home_apps) opens
+    -- on that workspace, wherever you launch it from (SPEC.md §6.2), even
+    -- run by a helper whose window tide can't tell is that app's.
+    if target and not opts.fresh then
+        cur = self:ensure_ws(target)
     end
     if not ask or not self.ask_launch then
         self:launch_to(opts.app, cur, opts.screen)
@@ -4805,12 +4857,16 @@ end
 -- launch asks for a workspace first where before_launch says, and starts
 -- with that workspace's TIDE_WORKSPACE.
 function A.app(self, spec, fresh)
+    local orig_run = spec.run
     if self.a.helper_exists and self.a.app_installed then
         spec = keys_mod.resolve_app(spec, self.a.helper_exists, self.a.app_installed)
     end
     local default = spec.name or (spec.bundle and self.a.app_name and self.a.app_name(spec.bundle)) or spec.run
+    local target_ws = spec.target_ws
+        or self:start_workspace_named(orig_run)
+        or self:start_workspace_named(default)
     if fresh or spec.new then
-        self:before_launch({ fresh = fresh, home_app = spec.home_app, default = default, app = spec.bundle }, function(env)
+        self:before_launch({ fresh = fresh, home_app = spec.home_app, target_ws = target_ws, default = default, app = spec.bundle }, function(env)
             self:grant(spec.bundle)
             self.a.launch(spec, true, env)
         end)
@@ -4821,14 +4877,14 @@ function A.app(self, spec, fresh)
     -- Window menu item opens one here, as launching it does on tide for
     -- Linux, rather than taking you to the window it has (SPEC.md §9.2).
     if ids[1] and spec.new_window and self.a.can_new_window and self.a.can_new_window(spec.bundle) then
-        self:before_launch({ home_app = spec.home_app, default = default, app = spec.bundle }, function(env)
+        self:before_launch({ home_app = spec.home_app, target_ws = target_ws, default = default, app = spec.bundle }, function(env)
             self:grant(spec.bundle)
             self.a.launch(spec, true, env)
         end)
     elseif ids[1] then
         self:activate(ids[1])
     else
-        self:before_launch({ home_app = spec.home_app, default = default, app = spec.bundle }, function(env)
+        self:before_launch({ home_app = spec.home_app, target_ws = target_ws, default = default, app = spec.bundle }, function(env)
             self:grant(spec.bundle)
             self.a.launch(spec, false, env)
         end)

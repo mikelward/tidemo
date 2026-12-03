@@ -149,7 +149,7 @@ function M.resolve_app(spec, helper_exists, installed)
     end
     for _, bundle in ipairs(spec.fallback) do
         if installed(bundle) then
-            return { bundle = bundle, new = spec.new, home_app = spec.home_app }
+            return { bundle = bundle, new = spec.new, home_app = spec.home_app, target_ws = spec.target_ws, name = spec.name }
         end
     end
     return spec
