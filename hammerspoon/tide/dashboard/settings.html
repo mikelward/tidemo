@@ -396,9 +396,16 @@ body.settings {
 .settings #ws-list-standing li.editing {
   grid-template-columns: 1fr 4em auto auto auto;
 }
-.settings #ws-list-standing li input {
+.settings #ws-list-standing li input,
+.settings #ws-list-open li input {
   width: 100%;
   box-sizing: border-box;
+}
+.settings #ws-list-open li {
+  grid-template-columns: 1fr auto;
+}
+.settings #ws-list-open li.editing {
+  grid-template-columns: 1fr;
 }
 .settings #ws-list-namePatterns li {
   grid-template-columns: 1fr 4em auto auto auto;
@@ -890,6 +897,10 @@ body.settings {
 <p class="note">The first is home.</p>
 <ol id="ws-list-standing"></ol>
 <p class="add"><input id="ws-add-standing" aria-label="Add a standing workspace" spellcheck="false"></p>
+<div id="ws-open-section" hidden>
+<h2>Open workspaces</h2>
+<ol id="ws-list-open"></ol>
+</div>
 <h2>Start on home</h2>
 <p class="note">Apps by name, such as Mail. They start at login.</p>
 <ol id="ws-list-inApps"></ol>

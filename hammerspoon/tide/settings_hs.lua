@@ -220,32 +220,50 @@ function M.float_edit(floats, body)
     end)
 end
 
--- A standing workspace rename from the Workspaces page: { from, to, text }.
+-- A workspace rename from the Workspaces page: { from, to, text } for a
+-- standing workspace, or { from, to } for an open ad-hoc workspace.
 -- Validates against live workspaces first (so a collision with an open
 -- ad-hoc workspace is refused before anything is written), writes
--- workspaces.local.json, then renames the live workspace in place.
--- Returns true, or nil and why.
+-- workspaces.local.json (or migrates any existing workspaceSettings entry
+-- via standing.rename without writing when none exists), then renames the
+-- live workspace in place. Returns true, or nil and why.
 function M.rename_workspace(tide, body)
     if type(body) ~= "table" or type(body.from) ~= "string" or type(body.to) ~= "string"
-        or type(body.text) ~= "string" then
+        or (body.text ~= nil and type(body.text) ~= "string") then
         return nil, "missing workspace rename fields"
     end
     local cur, cleaned, why = tide.wm:check_rename(body.from, body.to)
     if why then
         return nil, why
     end
-    local path = tide.clock_dir .. "/" .. dashboard.WORKSPACES_LOCAL_FILE
-    local ok, werr = tide.adapter.write_file(path, body.text)
-    if not ok then
-        tide.adapter.log("settings: couldn't save the renamed workspace to " .. path .. ": " .. tostring(werr))
-        return nil, "Couldn't save the workspaces to " .. path .. ": " .. tostring(werr)
+    local wrote = false
+    if body.text ~= nil then
+        local path = tide.clock_dir .. "/" .. dashboard.WORKSPACES_LOCAL_FILE
+        local ok, werr = tide.adapter.write_file(path, body.text)
+        if not ok then
+            tide.adapter.log("settings: couldn't save the renamed workspace to " .. path .. ": " .. tostring(werr))
+            return nil, "Couldn't save the workspaces to " .. path .. ": " .. tostring(werr)
+        end
+        wrote = true
+    elseif cur ~= cleaned then
+        local w, perr = standing.rename(tide.clock_dir, tide.workspace_base, cur, cleaned,
+            tide.adapter.read, tide.adapter.decode, function(v)
+                return hs.json.encode(v, true)
+            end, tide.adapter.write_file)
+        if w == nil then
+            tide.adapter.log("settings: couldn't save the renamed workspace " .. cur .. " -> " .. cleaned .. ": " .. tostring(perr))
+            return nil, tostring(perr)
+        end
+        wrote = w
     end
     local rok, rerr = tide.wm:rename_workspace(cur, cleaned)
     if not rok then
         tide.adapter.log("settings: couldn't rename workspace " .. cur .. " -> " .. cleaned .. ": " .. tostring(rerr))
         return nil, tostring(rerr)
     end
-    tide.workspace_files = dashboard.workspace_files(tide.clock_dir, tide.adapter.read)
+    if wrote then
+        tide.workspace_files = dashboard.workspace_files(tide.clock_dir, tide.adapter.read)
+    end
     return true
 end
 
@@ -454,6 +472,12 @@ function M.new(tide)
     local loaded = false
     -- The section to show once the page has loaded, or nil.
     local wanted
+    -- The last open-workspace list sent to the page, as JSON, so unrelated
+    -- wm.on_change calls don't redraw the Workspaces page.
+    local last_open_workspaces
+    local function open_workspaces_json()
+        return mute.encode_list(tide.wm and tide.wm.listed and tide.wm:listed() or {})
+    end
 
     -- The Sound page's devices (sound_hs.lua). A device that goes as it's
     -- read is logged, and the page shows none, rather than the rest of the
@@ -554,6 +578,7 @@ function M.new(tide)
             -- tide's workspaces files, and what they lay over: start()'s
             -- lists, or tide's defaults.
             workspaceFiles = tide.workspace_files,
+            openWorkspaces = "__ws_open__",
             workspaceBase = tide.workspace_base and {
                 standing = "__ws_standing__",
                 inApps = "__ws_in_apps__",
@@ -649,6 +674,11 @@ function M.new(tide)
         end)
         json = json:gsub('"__ws_standing__"', function()
             return mute.encode_list(tide.workspace_base.standing)
+        end)
+        local open_json = open_workspaces_json()
+        last_open_workspaces = open_json
+        json = json:gsub('"__ws_open__"', function()
+            return open_json
         end)
         json = json:gsub('"__ws_in_apps__"', function()
             return mute.encode_list(tide.workspace_base.inApps)
@@ -909,8 +939,8 @@ function M.new(tide)
                 save(dashboard.WORKSPACES_LOCAL_FILE, body.writeWorkspaces, "the workspaces")
             elseif type(body.renameWorkspace) == "table" then
                 local ok, why = M.rename_workspace(tide, body.renameWorkspace)
+                push()
                 if not ok then
-                    push()
                     answer("tide.workspacesError", tostring(why))
                 end
             elseif type(body.writeClipboard) == "string" then
@@ -1133,6 +1163,8 @@ function M.new(tide)
                 bt.watch(false)
                 np.watch(false)
                 view:delete()
+                loaded = false
+                last_open_workspaces = nil
                 view = nil
             end
         end)
@@ -1148,6 +1180,25 @@ function M.new(tide)
             return
         end
         view:evaluateJavaScript("tide.count(" .. math.tointeger(#tide.picker.history.items) .. ")", function(_, err)
+            if dashboard.js_failed(err) then
+                tide.adapter.log("settings: " .. hs.inspect(err))
+            end
+        end)
+    end
+
+    -- Live workspaces changed: only the open-workspace list, and only when
+    -- the listed names actually changed, so unrelated focus/tile updates
+    -- don't redraw the page.
+    function self.workspaces_changed()
+        if not (view and loaded) then
+            return
+        end
+        local encoded = open_workspaces_json()
+        if encoded == last_open_workspaces then
+            return
+        end
+        last_open_workspaces = encoded
+        view:evaluateJavaScript("tide.openWorkspaces(" .. encoded .. ")", function(_, err)
             if dashboard.js_failed(err) then
                 tide.adapter.log("settings: " .. hs.inspect(err))
             end
@@ -1201,6 +1252,7 @@ function M.new(tide)
             return
         end
         loaded = false
+        last_open_workspaces = nil
         wanted = section
         wanted_fill = fill
         local s = tide.wm:screen_by_uuid(tide.wm:current_screen())
@@ -1246,6 +1298,7 @@ function M.new(tide)
                 end
                 tide.wm:own_window("settings", nil)
                 loaded = false
+                last_open_workspaces = nil
                 view = nil
                 bt.watch(false)
                 np.watch(false)

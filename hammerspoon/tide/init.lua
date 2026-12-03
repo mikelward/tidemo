@@ -1299,6 +1299,9 @@ function M.start(config)
         self.tray.update()
         self.dim.update()
         self.publish_workspace()
+        if self.settings then
+            self.settings.workspaces_changed()
+        end
     end
     self:sync_menubar_item()
     -- Super+Shift+M, with the bar on or off.

@@ -545,24 +545,39 @@ end)
 
 t.test("settings_hs.rename_workspace refuses live ad-hoc collisions before writing, and renames live on success", function()
     local fake = require("fake")
+    local json = require("json")
     local wm_mod = require("tide.wm")
     local settings_hs = require("tide.settings_hs")
+    local was_hs = _G.hs
+    _G.hs = { json = { encode = json.encode } }
     local a = fake.new()
     a.add(1, {})
     a.add(2, {})
-    local wm = wm_mod.new(a, { workspaces = { "in", "re" } })
+    a.add(3, {})
+    local wm = wm_mod.new(a, {
+        workspaces = { "in", "re" },
+        workspace_settings = { pinned = { askForName = true, pinnedApps = { "Notes" } } },
+    })
     wm:sync()
     wm:show("scratch", nil, true)
     wm:send(2, "scratch")
+    wm:show("pinned", nil, true)
+    wm:send(3, "pinned")
     wm:show("in")
     local files = {}
     local writes = 0
     local tide = {
         clock_dir = "/tmp/tide-test",
         wm = wm,
+        workspace_base = {
+            standing = { "in", "re" },
+            inApps = {},
+            workspaceSettings = { pinned = { askForName = true, pinnedApps = { "Notes" } } },
+        },
         adapter = {
             log = function() end,
             read = function(p) return files[p] end,
+            decode = json.decode,
             write_file = function(p, text)
                 writes = writes + 1
                 files[p] = text
@@ -590,6 +605,134 @@ t.test("settings_hs.rename_workspace refuses live ad-hoc collisions before writi
     t.eq(wm.home, "home")
     t.eq(wm.current, "home")
     t.eq(wm.standing, { "home", "re" })
+    -- Ad-hoc workspace without workspaceSettings updates live state without writing workspaces.local.json.
+    ok, why = settings_hs.rename_workspace(tide, {
+        from = "scratch",
+        to = "notes",
+    })
+    t.eq(ok, true, why)
+    t.eq(writes, 1)
+    -- Ad-hoc workspace with workspaceSettings migrates and persists its entry to workspaces.local.json.
+    ok, why = settings_hs.rename_workspace(tide, {
+        from = "pinned",
+        to = "kept",
+    })
+    _G.hs = was_hs
+    t.eq(ok, true, why)
+    t.eq(writes, 2)
+    local saved = json.decode(files["/tmp/tide-test/workspaces.local.json"])
+    t.eq(saved.standing, { "home", "re" })
+    t.eq(saved.workspaceSettings.kept, { askForName = true, pinnedApps = { "Notes" } })
+    t.eq(saved.workspaceSettings.pinned, nil)
+    t.eq(tide.workspace_files["local"], files["/tmp/tide-test/workspaces.local.json"])
+    local listed = wm:listed()
+    t.eq(listed, { "home", "re", "notes", "kept" })
+end)
+
+t.test("settings.workspaces_changed pushes open workspaces only when open and the list changed", function()
+    local was = _G.hs
+    local nav_cb, msg_cb
+    local evals = {}
+    local json = require("json")
+    _G.hs = {
+        json = { encode = json.encode, decode = json.decode },
+        inspect = tostring,
+        settings = { get = function() return nil end, set = function() end },
+        drawing = { windowLevels = { floating = 3 } },
+        keycodes = { layouts = function() return {} end, methods = function() return {} end,
+            currentMethod = function() return nil end, currentLayout = function() return "US" end },
+        webview = {
+            usercontent = {
+                new = function()
+                    return { setCallback = function(_, fn) msg_cb = fn end }
+                end,
+            },
+            new = function()
+                return {
+                    windowStyle = function() end,
+                    level = function() end,
+                    windowTitle = function() end,
+                    allowTextEntry = function() end,
+                    navigationCallback = function(_, fn) nav_cb = fn end,
+                    windowCallback = function() end,
+                    html = function() end,
+                    show = function() end,
+                    hswindow = function() return nil end,
+                    evaluateJavaScript = function(_, js) evals[#evals + 1] = js end,
+                    delete = function() end,
+                }
+            end,
+        },
+    }
+    local saved_bt = package.loaded["tide.bluetooth_hs"]
+    local saved_np = package.loaded["tide.netpower_hs"]
+    local saved_sound = package.loaded["tide.sound_hs"]
+    local saved_disp = package.loaded["tide.displays_hs"]
+    package.loaded["tide.bluetooth_hs"] = {
+        new = function()
+            return { state = function() return {} end, handle = function() return false end, watch = function() end }
+        end,
+    }
+    package.loaded["tide.netpower_hs"] = {
+        new = function()
+            return { state = function() return {} end, handle = function() return false end, watch = function() end }
+        end,
+    }
+    package.loaded["tide.sound_hs"] = {
+        new = function() return { state = function() return {} end, handle = function() return false end } end,
+    }
+    package.loaded["tide.displays_hs"] = {
+        new = function()
+            return { state = function() return {} end, handle = function() return false end, read_ddc = function() end }
+        end,
+    }
+    package.loaded["tide.settings_hs"] = nil
+    local settings_hs = require("tide.settings_hs")
+    local open = { "in", "re" }
+    local s = settings_hs.new({
+        adapter = {
+            log = function() end,
+            after = function(_, fn) fn() end,
+        },
+        wm = {
+            muted = { list = {} },
+            current_screen = function() return "A" end,
+            screen_by_uuid = function() return { area = { x = 0, y = 0, w = 1920, h = 1080 } } end,
+            own_window = function() end,
+            floating_now = function() return {} end,
+            listed = function() return open end,
+        },
+    })
+    -- Closed: sends nothing.
+    s.workspaces_changed()
+    t.eq(#evals, 0)
+    -- Open and load: push() sends initial state, unchanged workspaces_changed sends nothing.
+    s.show()
+    nav_cb("didFinishNavigation")
+    evals = {}
+    s.workspaces_changed()
+    t.eq(#evals, 0)
+    -- Adding an ad-hoc workspace pushes tide.openWorkspaces once.
+    open = { "in", "re", "scratch" }
+    s.workspaces_changed()
+    t.eq(evals, { 'tide.openWorkspaces(["in", "re", "scratch"])' })
+    s.workspaces_changed()
+    t.eq(#evals, 1, "same list doesn't push again")
+    -- Pruning pushes the shrunk list.
+    open = { "in", "re" }
+    s.workspaces_changed()
+    t.eq(evals[2], 'tide.openWorkspaces(["in", "re"])')
+    -- Closing stops updates.
+    msg_cb({ body = { close = true } })
+    open = { "in", "re", "later" }
+    s.workspaces_changed()
+    t.eq(#evals, 2)
+    _G.hs = was
+    package.loaded["tide.bluetooth_hs"] = saved_bt
+    package.loaded["tide.netpower_hs"] = saved_np
+    package.loaded["tide.sound_hs"] = saved_sound
+    package.loaded["tide.displays_hs"] = saved_disp
+    package.loaded["tide.settings_hs"] = nil
 end)
 
 t.done("settings")
