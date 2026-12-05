@@ -3853,6 +3853,12 @@ Each one names a workaround, or says there is none.
   `hammerspoon://tide-bell?window=<id>`. That marks the window, unless
   it's the one you're in. Any program of yours can open the URL, and all
   it does is mark a window.
+- **A window's own mark replaces its app's.** A bell, or a window
+  activating itself, takes over its app's marks from notifications that
+  named no site, and a later such notification pins to that window, as on
+  tide for Linux (tide for Linux §14.4). A kitty notification names no
+  window, so conf's kitty rings the bell in the window that sent it, and
+  only that kitty window is marked, whichever comes first.
 - **The `!` and icons need no polling.** Every two seconds tide still
   reads titles, for matching windows after a restart, and clears the
   focused window's marks.

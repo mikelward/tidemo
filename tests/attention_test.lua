@@ -57,4 +57,31 @@ t.test("a site's notification clears only with a window on that site", function(
     t.eq(#a:list(), 0)
 end)
 
+t.test("a bell or activation replaces its app's notification marks, but not a site's", function()
+    local a = attention.new()
+    a:notified("kitty")
+    a:notified("com.google.Chrome", "mail.example.com")
+    a:notified("com.google.Chrome")
+    a:rang(1, "kitty")
+    t.eq(#a:list(), 3)
+    t.eq(a:list()[1].id, 1, "only the window that rang, for kitty")
+    t.eq(a:marked_window("kitty"), 1)
+    a:activated(2, "com.google.Chrome")
+    t.eq(#a:list(), 3, "Chrome's site mark stays, its app-wide one goes")
+    t.eq(a:list()[3].site, "mail.example.com")
+    t.eq(a:marked_window("other"), nil)
+end)
+
+t.test("a muted window's bell or activation leaves its app's notification marks", function()
+    local a = attention.new()
+    a.muted = function(m)
+        return m.kind == "window" and m.id == 5
+    end
+    a:notified("com.google.Chrome")
+    a:activated(5, "com.google.Chrome")
+    a:rang(5, "com.google.Chrome")
+    t.eq(#a:list(), 1)
+    t.eq(a:list()[1].kind, "app")
+end)
+
 t.done("attention")

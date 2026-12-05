@@ -1752,4 +1752,28 @@ t.test("a browser site notification stays pinned and does not teleport to other 
     t.eq(wm:attention_windows(), {}, "focusing the pinned window clears the mark")
 end)
 
+t.test("a kitty notification marks the window whose bell rang, before it or after", function()
+    for _, rang in ipairs({ 2, 3 }) do
+        local a = fake.new()
+        a.add(1, { app = "com.example.editor", title = "one" })
+        a.add(2, { app = "net.kovidgoyal.kitty", title = "two" })
+        a.add(3, { app = "net.kovidgoyal.kitty", title = "three" })
+        local wm = wm_mod.new(a)
+        wm:sync()
+        wm:send(2, "re")
+        wm:send(3, "oc")
+        a.focus_ = 1
+        wm:focused(1)
+        -- The bell first (conf's notifications.py rings it), then the notification.
+        wm:rang(rang)
+        wm:notified("net.kovidgoyal.kitty")
+        t.eq(wm:attention_windows(), { rang }, "bell first, window " .. rang)
+        -- The notification first: the bell then takes the app's mark.
+        wm.attention = require("tide.attention").new()
+        wm:notified("net.kovidgoyal.kitty")
+        wm:rang(rang)
+        t.eq(wm:attention_windows(), { rang }, "notification first, window " .. rang)
+    end
+end)
+
 t.done("wm")

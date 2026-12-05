@@ -43,14 +43,41 @@ function M:notified(app, site, target)
     self:mark({ kind = "app", app = app, site = site, target = target })
 end
 
+-- Window `id` of `app` says it's the one wanting attention: its app's
+-- marks from notifications that named no site give way to its own, as
+-- tide for Linux's do (its SPEC.md §14.4). conf's kitty rings the bell in
+-- the window that sent each notification, which names no window itself.
+function M:window_marked(id, app)
+    local m = { kind = "window", id = id, app = app }
+    -- A muted window gets no mark, so it takes none of its app's away.
+    if self.muted and self.muted(m) then
+        return
+    end
+    remove(self.marks, function(x)
+        return x.kind == "app" and x.app == app and not x.site
+    end)
+    self:mark(m)
+end
+
 -- Window `id` of `app` rang the bell.
 function M:rang(id, app)
-    self:mark({ kind = "window", id = id, app = app })
+    self:window_marked(id, app)
 end
 
 -- Window `id` of `app` activated itself without a grant (SPEC.md §14.1).
 function M:activated(id, app)
-    self:mark({ kind = "window", id = id, app = app })
+    self:window_marked(id, app)
+end
+
+-- The window of `app` marked for its own sake (a bell, an activation),
+-- most recently, or nil.
+function M:marked_window(app)
+    for _, m in ipairs(self.marks) do
+        if m.kind == "window" and m.app == app then
+            return m.id
+        end
+    end
+    return nil
 end
 
 -- You focused window `id` of `app`, whose front tab is on `host` (or nil):

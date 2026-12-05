@@ -4955,7 +4955,12 @@ function M:notified(app, site)
         return
     end
     local ids = self:app_windows(app)
-    local target
+    -- A window of the app that already rang or activated is the one it
+    -- means (attention.lua's window_marked, for the other order).
+    local target = not site and self.attention:marked_window(app) or nil
+    if target and not self.windows[target] then
+        target = nil
+    end
     if site then
         for _, id in ipairs(ids) do
             if self.tab_hosts[id] == site then
