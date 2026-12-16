@@ -1303,6 +1303,9 @@ end
 function M:launch_to(app, ws, screen)
     self.launches = self.launches or {}
     self.launches[#self.launches + 1] = { app = app, ws = ws, at = self.a.now(), screen = screen or self:current_screen() }
+    -- A Return or click before this launch can't mean an existing parked
+    -- window macOS activates on its way to opening the new one.
+    self.chose_at, self.click = nil, nil
 end
 
 -- The workspace the oldest launch that window `w` may be from was for, if
@@ -2412,6 +2415,9 @@ function M:show(name, uuid, make, why)
         return
     end
     self.current = n
+    -- A Return or click from before this switch can't mean a parked window
+    -- on the workspace just left.
+    self.chose_at, self.click = nil, nil
     self:note("workspace", tostring(cur or "none") .. " -> " .. n)
     -- The one left, then the one shown, most recent first, for Super+Tab
     -- and Super+End.
@@ -3583,15 +3589,19 @@ function M:key_down(key, cmd)
     self.last_input = now
     -- Cmd+Tab or Cmd+`: the app or window it picks comes forward when
     -- Command goes up (M:modifiers, M:you_chose).
+    local external_return = (key == "return" or key == "padenter")
+        and not self.a.own_front() and not self.holding_keyboard
     if cmd and (key == "tab" or key == "`") then
         self.cmd_tab = true
-    elseif (key == "return" or key == "padenter") and not self.a.own_front() then
+    elseif external_return then
         -- Return in Spotlight or Finder opens what it picks. In tide's own
-        -- launcher or prompt, tide shows what you picked itself, and a
-        -- window macOS brings forward meanwhile isn't it.
+        -- launcher or prompt (including non-activating panels like hs.chooser,
+        -- where own_front() stays false while holding_keyboard is true), tide
+        -- shows what you picked itself, and a window macOS brings forward
+        -- meanwhile isn't it.
         self.chose_at, self.chose_by = now, "Return"
     end
-    if cmd or key == "return" or key == "padenter" then
+    if cmd or external_return then
         self.last_switch = now
         -- Not in the trail, as for a click (M:clicked).
         self.granted = { app = nil, at = now, first_only = true }
@@ -3624,21 +3634,23 @@ function M:you_chose(id)
 end
 
 -- How you chose window `id` just now (M:you_chose), for the trail:
--- "Cmd+Tab", "Return 0.3 s before", "a click 0.2 s before"; nil if you
--- didn't.
+-- "Cmd+Tab", "Return 0.3 s before", "a click 0.2 s before", plus its kind
+-- ("cmd_tab", "return", "click"); nil if you didn't.
 function M:chose_how(_)
     local now = self.a.now()
     if self.cmd_down and self.cmd_tab then
-        return "Cmd+Tab"
+        return "Cmd+Tab", "cmd_tab"
     end
     if self.chose_at and now - self.chose_at <= M.GRACE then
-        return string.format("%s %.1f s before", self.chose_by or "Return", now - self.chose_at)
+        local by = self.chose_by or "Return"
+        return string.format("%s %.1f s before", by, now - self.chose_at),
+            by == "Cmd+Tab" and "cmd_tab" or "return"
     end
     local c = self.click
     if not (c and now - c.at <= M.GRACE and M.CHOOSES[c.where]) then
         return nil
     end
-    return string.format("a click on %s %.1f s before", M.CHOOSES[c.where], now - c.at)
+    return string.format("a click on %s %.1f s before", M.CHOOSES[c.where], now - c.at), "click"
 end
 
 -- Whether `app` had a window open before time `t`: if so, a window of
@@ -3767,7 +3779,7 @@ function M:focused_window(id)
     end
     -- A choice of yours (M:chose_how) explains the first focus after it,
     -- and no later one: a close straight after a Cmd+Tab isn't another.
-    local how = self:chose_how(id)
+    local how, how_kind = self:chose_how(id)
     self.chose_at, self.click = nil, nil
     if how then
         -- Command going up after this doesn't choose again (M:modifiers).
@@ -3786,7 +3798,14 @@ function M:focused_window(id)
     local prev = self.history[1]
     remove_value(self.history, id)
     table.insert(self.history, 1, id)
-    local clear_pinned = self:shown(w.ws) or (self.parked[id] and how ~= nil)
+    local parked_hidden = self.parked[id] and not self:shown(w.ws)
+    local closed, launching = false, false
+    if parked_hidden then
+        closed = self:just_closed(prev)
+        launching = self:launching(w.app)
+    end
+    local chose = how ~= nil and not (parked_hidden and how_kind == "return" and (closed or launching))
+    local clear_pinned = self:shown(w.ws) or (self.parked[id] and chose)
     self.attention:focused(id, w.app, self.tab_hosts[id], clear_pinned)
     self:changed()
     -- However the tile got focus, its floats go back over it. A focused
@@ -3829,8 +3848,8 @@ function M:focused_window(id)
     -- themselves, and don't come here.
     -- Only while it still has the focus: a late report of a focus from
     -- before a switch, its window parked since, mustn't pull you back.
-    if self.parked[id] and not self:shown(w.ws) and self.a.focused() == id then
-        if how then
+    if parked_hidden and self.a.focused() == id then
+        if chose then
             self.a.log("following the focus to " .. tostring(w.ws))
             self:activate(id, nil, by .. ", which you chose (" .. how .. ")")
             return
@@ -3842,8 +3861,7 @@ function M:focused_window(id)
         -- macOS gave it the focus because the window you were in went,
         -- one of tide's own windows closed, or an app you launched is on
         -- its way to a new window.
-        local passed = self:just_closed(prev) or self:just_emptied(self:current_ws()) or self:let_go_lately()
-            or self:launching(w.app)
+        local passed = closed or self:just_emptied(self:current_ws()) or self:let_go_lately() or launching
         if passed then
             self:note("focus", by .. ": macOS passed it the focus, so staying on " .. tostring(self.current), "macOS")
         else

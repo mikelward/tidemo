@@ -249,6 +249,14 @@ local STEPS_LIST = {
         macos_focuses(w, to)
         return {}, "then " .. tostring(to)
     end },
+    { "you press Return in tide's prompt", function(w)
+        local to = next_focus(w)
+        w.wm:hold("prompt", true)
+        w.wm:key_down("return", false)
+        w.wm:hold("prompt", false)
+        macos_focuses(w, to)
+        return {}, "then " .. tostring(to)
+    end },
     { "you click a notification for a window", function(w)
         later(w)
         local id = pick(w)
