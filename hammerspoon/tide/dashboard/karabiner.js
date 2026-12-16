@@ -101,16 +101,39 @@ export function assetRules(files, swap) {
   return { rules, errors };
 }
 
-// The selected profile's rules list in parsed karabiner.json `config`, made
-// if it's missing, or an { error }.
-function profileRules(config) {
+// Karabiner profile tide switches to while a remote desktop window has focus,
+// so no modifier swap or rule rewrites keys meant for the remote machine.
+export const PASSTHROUGH_PROFILE = "tide passthrough";
+
+// The selected non-passthrough profile in parsed karabiner.json `config`, or
+// an { error }. While PASSTHROUGH_PROFILE is selected, `returnName` (or else
+// the first non-passthrough profile) stands in so syncs and swaps never touch
+// the passthrough profile.
+function selectedProfile(config, returnName) {
   if (!isObject(config) || !Array.isArray(config.profiles) || config.profiles.length === 0) {
     return { error: "karabiner.json has no profiles" };
   }
-  const profile = config.profiles.find((p) => isObject(p) && p.selected === true) ?? config.profiles[0];
-  if (!isObject(profile)) {
-    return { error: "karabiner.json's profile isn't an object" };
+  const selected = config.profiles.find((p) => isObject(p) && p.selected === true);
+  if (selected && selected.name !== PASSTHROUGH_PROFILE) {
+    return { profile: selected };
   }
+  if (selected && selected.name === PASSTHROUGH_PROFILE) {
+    const byName = typeof returnName === "string" && returnName !== "" && returnName !== PASSTHROUGH_PROFILE
+      ? config.profiles.find((p) => isObject(p) && p.name === returnName)
+      : undefined;
+    const profile = byName ?? config.profiles.find((p) => isObject(p) && p.name !== PASSTHROUGH_PROFILE);
+    return isObject(profile) ? { profile } : { error: "karabiner.json has no non-passthrough profile" };
+  }
+  const profile = config.profiles.find((p) => isObject(p) && p.name !== PASSTHROUGH_PROFILE) ?? config.profiles[0];
+  return isObject(profile) ? { profile } : { error: "karabiner.json's profile isn't an object" };
+}
+
+// The selected profile's rules list in parsed karabiner.json `config`, made
+// if it's missing, or an { error }.
+function profileRules(config, returnName) {
+  const s = selectedProfile(config, returnName);
+  if (s.error) return s;
+  const profile = s.profile;
   if (profile.complex_modifications === undefined) {
     profile.complex_modifications = {};
   }
@@ -171,10 +194,10 @@ function text(config) {
 // Each rule's state in karabiner.json: { description, on, stale }, stale
 // when its copy there differs from its file, or an { error }. A copy
 // Karabiner's window turned off ("enabled": false) is off.
-export function ruleStates(configText, rules) {
+export function ruleStates(configText, rules, returnName) {
   const p = parse(configText);
   if (p.error) return p;
-  const r = profileRules(p.config);
+  const r = profileRules(p.config, returnName);
   if (r.error) return r;
   return {
     states: rules.map((rule) => {
@@ -191,12 +214,12 @@ export function ruleStates(configText, rules) {
 // karabiner.json's text with the rule named `description` on or off, or an
 // { error }. On, it's copied from its file into its place; off, every copy
 // of it goes. The rest of the file stays as it was.
-export function withRule(configText, rules, description, on, order) {
+export function withRule(configText, rules, description, on, order, returnName) {
   const rule = rules.find((x) => x.description === description);
   if (!rule) return { error: `no rule "${label(String(description))}" in Karabiner's rule files` };
   const p = parse(configText);
   if (p.error) return p;
-  const r = profileRules(p.config);
+  const r = profileRules(p.config, returnName);
   if (r.error) return r;
   const list = r.list;
   for (let i = list.length - 1; i >= 0; i--) {
@@ -209,10 +232,10 @@ export function withRule(configText, rules, description, on, order) {
 // karabiner.json's text with every copy of the rule named `description`
 // taken out, whether or not a file has it: { text }, no text when there was
 // none. Or an { error }.
-export function withoutRule(configText, description) {
+export function withoutRule(configText, description, returnName) {
   const p = parse(configText);
   if (p.error) return p;
-  const r = profileRules(p.config);
+  const r = profileRules(p.config, returnName);
   if (r.error) return r;
   const n = r.list.length;
   for (let i = r.list.length - 1; i >= 0; i--) {
@@ -229,10 +252,10 @@ export function withoutRule(configText, description) {
 // `superFile` is tide's Super rule's file, and `superPrefixes` what a tide
 // rule's description starts with, old names included (karabiner.lua).
 // `unread` is whether a rule file couldn't be read (assetRules' errors).
-export function synced(configText, rules, seen, order, superFile, superPrefixes, unread) {
+export function synced(configText, rules, seen, order, superFile, superPrefixes, unread, returnName) {
   const p = parse(configText);
   if (p.error) return p;
-  const r = profileRules(p.config);
+  const r = profileRules(p.config, returnName);
   if (r.error) return r;
   const list = r.list;
   const known = new Set(Array.isArray(seen) ? seen : []);
@@ -275,15 +298,6 @@ export function synced(configText, rules, seen, order, superFile, superPrefixes,
     text: updated.length + enabled.length + replaced.length > 0 ? text(p.config) : null,
     updated, enabled, replaced: replaced.map(label), super: replaced.length > 0 && superRule ? superRule.label : undefined,
   };
-}
-
-// The selected profile in parsed karabiner.json `config`, or an { error }.
-function selectedProfile(config) {
-  if (!isObject(config) || !Array.isArray(config.profiles) || config.profiles.length === 0) {
-    return { error: "karabiner.json has no profiles" };
-  }
-  const profile = config.profiles.find((p) => isObject(p) && p.selected === true) ?? config.profiles[0];
-  return isObject(profile) ? { profile } : { error: "karabiner.json's profile isn't an object" };
 }
 
 // A key swap in a simple_modifications list: its from key, and its one to
@@ -335,10 +349,10 @@ const sameDevice = (d, id) =>
 // `renamed` then names, so they're dropped. { text, profile, owned,
 // renamed }: the profile's name and the entries tide owns there now, and
 // no text when nothing changed. Or an { error }.
-export function withSwaps(configText, want, owned) {
+export function withSwaps(configText, want, owned, returnName) {
   const p = parse(configText);
   if (p.error) return p;
-  const s = selectedProfile(p.config);
+  const s = selectedProfile(p.config, returnName);
   if (s.error) return s;
   const profile = s.profile;
   const name = typeof profile.name === "string" ? profile.name : "";
@@ -402,6 +416,72 @@ export function withSwaps(configText, want, owned) {
   }
   const after = JSON.stringify(p.config);
   return { text: after === before ? undefined : text(p.config), profile: name, owned: now.sort(), renamed };
+}
+
+// karabiner.json's text switched into or out of PASSTHROUGH_PROFILE, a clean
+// profile with no swaps or complex rules so every key reaches a remote desktop
+// untouched. On: creates (or cleans) PASSTHROUGH_PROFILE, selects it, and
+// returns { text, returnProfile } where returnProfile is the profile to go
+// back to. Off: if PASSTHROUGH_PROFILE is selected, selects `returnName` (or
+// the first non-passthrough profile) and returns { text, profile }; if another
+// profile is already selected, returns {} with no write. Or an { error }.
+export function withPassthrough(configText, on, returnName) {
+  const p = parse(configText);
+  if (p.error) return p;
+  if (!isObject(p.config) || !Array.isArray(p.config.profiles) || p.config.profiles.length === 0) {
+    return { error: "karabiner.json has no profiles" };
+  }
+  const profiles = p.config.profiles;
+  const current = profiles.find((x) => isObject(x) && x.selected === true);
+  let pass = profiles.find((x) => isObject(x) && x.name === PASSTHROUGH_PROFILE);
+  if (on) {
+    const fallback = profiles.find((x) => isObject(x) && x.name !== PASSTHROUGH_PROFILE);
+    const byReturn = typeof returnName === "string" && returnName !== "" && returnName !== PASSTHROUGH_PROFILE
+      ? profiles.find((x) => isObject(x) && x.name === returnName)
+      : undefined;
+    const normal = (current && current.name !== PASSTHROUGH_PROFILE ? current : undefined) ?? byReturn ?? fallback;
+    const returnProfile = normal && typeof normal.name === "string" && normal.name !== "" ? normal.name : undefined;
+    const before = JSON.stringify(p.config);
+    if (!pass) {
+      pass = {
+        name: PASSTHROUGH_PROFILE,
+        selected: false,
+        simple_modifications: [],
+        complex_modifications: { rules: [] },
+        devices: [],
+      };
+      if (normal && isObject(normal.virtual_hid_keyboard)) {
+        pass.virtual_hid_keyboard = copyOf(normal.virtual_hid_keyboard);
+      }
+      profiles.push(pass);
+    } else {
+      pass.simple_modifications = [];
+      pass.complex_modifications = Object.assign(
+        isObject(pass.complex_modifications) ? pass.complex_modifications : {},
+        { rules: [] }
+      );
+      pass.devices = [];
+    }
+    for (const prof of profiles) {
+      if (isObject(prof)) prof.selected = prof === pass;
+    }
+    const after = JSON.stringify(p.config);
+    return { text: after === before ? undefined : text(p.config), returnProfile };
+  }
+  if (!current || current.name !== PASSTHROUGH_PROFILE) {
+    return {};
+  }
+  const byReturn = typeof returnName === "string" && returnName !== "" && returnName !== PASSTHROUGH_PROFILE
+    ? profiles.find((x) => isObject(x) && x.name === returnName)
+    : undefined;
+  const target = byReturn ?? profiles.find((x) => isObject(x) && x.name !== PASSTHROUGH_PROFILE);
+  if (!target) {
+    return { error: "karabiner.json has no profile to return to" };
+  }
+  for (const prof of profiles) {
+    if (isObject(prof)) prof.selected = prof === target;
+  }
+  return { text: text(p.config), profile: typeof target.name === "string" ? target.name : "" };
 }
 
 // The Apple keyboards in `karabiner_cli --list-connected-devices`'s list,

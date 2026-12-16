@@ -2118,6 +2118,32 @@ Here `Super+Shift+B` reports a bug (above).
     change.
   - **More sites and keys go in `sitekeys.lua`'s table:** a title ending,
     and each key taken with the key sent.
+- **Remote desktop passthrough passes every key through as-is**
+  (`passthrough.lua`, `passthrough_hs.lua`), including `Super`:
+  - **What matches:** an active Chrome Remote Desktop session tab or PWA in
+    any browser (window title ending `<host> - Chrome Remote Desktop`, not
+    the host-list page `Chrome Remote Desktop`), and native remote desktop
+    clients (Windows App, macOS Screen Sharing, RealVNC Viewer, TigerVNC,
+    RustDesk and Screens).
+  - **Karabiner switches to a clean `"tide passthrough"` profile**
+    (`karabiner.js`'s `withPassthrough`), with empty `simple_modifications`,
+    `complex_modifications.rules` and `devices`, so the PC modifier rotation
+    and complex rules don't scramble keys bound for the remote machine. While
+    `"tide passthrough"` is selected, tide's rule syncs, swaps and
+    `keys.karabiner_ready` still read the profile tide will return to (kept
+    in `hs.settings`), so tide doesn't fall back to Option or write rules
+    into passthrough. Without Karabiner, tide pauses its `hidutil` rotation
+    and Caps Lock entries instead.
+  - **tide pauses its own hooks:** all registered hotkeys (`Super+*`,
+    `Alt+Tab`, `Ctrl+Up`/`Down`, `Print`), lone Super tap, `Home`/`End`,
+    Caps Lock Compose, pinned-window `Cmd+W`/`Q`, `Super+drag` and middle-click
+    paste. Switching focus away, switching browser tabs, parking the window
+    by switching workspaces (bar click or three-finger swipe), reloading or
+    quitting Hammerspoon, or restarting after a crash restores the normal
+    Karabiner profile and hooks. `passthrough = false` in `start()` turns it
+    off.
+  - **The log names the client label** (for example `Chrome Remote Desktop`),
+    never the window title or remote hostname.
 - **Keyboard's Shortcuts,** in Tide Settings, list every binding
   that registered, and every key that didn't, as tide for Linux's Keyboard page does
   (§15, tide for Linux §16).

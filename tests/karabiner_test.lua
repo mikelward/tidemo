@@ -869,4 +869,123 @@ t.test("a failed set_swaps leaves self.swap, self.want and the saved setting unc
     t.eq(swaps_in(m, 1), {}, "no mismatched swaps installed on later check")
 end)
 
+local function selected_profile(m)
+    local cfg = json.decode(m.files[CONFIG])
+    for _, p in ipairs(cfg.profiles or {}) do
+        if p.selected then
+            return p, cfg
+        end
+    end
+    return nil, cfg
+end
+
+t.test("set_passthrough creates and selects a clean profile, then restores the previous one", function()
+    local config = EMPTY_CONFIG:gsub('"selected": true,',
+        '"selected": true, "virtual_hid_keyboard": {"keyboard_type_v2": "ansi"},', 1)
+    local m = machine(with_assets(config))
+    m.k.check()
+    t.eq(m.k.set_swaps({ swap = true, apple = {} }), true)
+
+    -- Enter passthrough: creates clean "tide passthrough" profile and selects it.
+    t.eq(m.k.set_passthrough(true), true)
+    t.eq(m.k.return_profile(), "Default")
+    local sel, cfg = selected_profile(m)
+    t.eq(sel.name, karabiner.PASSTHROUGH_PROFILE)
+    t.eq(sel.simple_modifications, {})
+    t.eq(sel.complex_modifications.rules, {})
+    t.eq(sel.devices, {})
+    t.eq(sel.virtual_hid_keyboard.keyboard_type_v2, "ansi")
+    t.eq(cfg.profiles[1].selected, false)
+
+    -- While passthrough is active, check() and set() target the normal profile
+    -- and never write rules or swaps into "tide passthrough".
+    t.eq(m.k.set(TAB, false), true)
+    sel, cfg = selected_profile(m)
+    t.eq(sel.name, karabiner.PASSTHROUGH_PROFILE, "stays in passthrough")
+    t.eq(sel.simple_modifications, {})
+    t.eq(sel.complex_modifications.rules, {})
+    t.eq(enabled(m), { TIDE, TERMINAL, ARROWS }, "normal profile updated")
+
+    -- Leave passthrough: restores Default and clears the saved return profile.
+    t.eq(m.k.set_passthrough(false), true)
+    t.eq(m.k.return_profile(), nil)
+    sel = selected_profile(m)
+    t.eq(sel.name, "Default")
+
+    -- Calling set_passthrough(false) again is a no-op with zero writes.
+    local writes = #m.writes
+    t.eq(m.k.set_passthrough(false), true)
+    t.eq(#m.writes, writes)
+end)
+
+t.test("set_passthrough returns to the active non-default profile and recovers after a crash", function()
+    local two = '{"profiles": ['
+        .. '{"name": "A", "selected": false, "simple_modifications": [], "complex_modifications": {"rules": []}},'
+        .. '{"name": "B", "selected": true, "simple_modifications": [], "complex_modifications": {"rules": []}}'
+        .. ']}'
+    local m = machine(with_assets(two))
+    t.eq(m.k.set_passthrough(true), true)
+    t.eq(m.k.return_profile(), "B")
+    t.eq(selected_profile(m).name, karabiner.PASSTHROUGH_PROFILE)
+    t.eq(m.k.set_passthrough(false), true)
+    t.eq(selected_profile(m).name, "B", "returns to B, not A")
+
+    -- Crash recovery: if karabiner.json was left in passthrough and the saved
+    -- profile name is missing, set_passthrough(false) falls back to the first
+    -- non-passthrough profile.
+    t.eq(m.k.set_passthrough(true), true)
+    m.settings[karabiner.RETURN_PROFILE_KEY] = "Deleted"
+    t.eq(m.k.set_passthrough(false), true)
+    t.eq(selected_profile(m).name, "A")
+    t.eq(m.k.return_profile(), nil)
+end)
+
+t.test("set_passthrough cleans any rules or swaps manually added to the passthrough profile", function()
+    local dirty = '{"profiles": ['
+        .. '{"name": "Default", "selected": true, "simple_modifications": [], "complex_modifications": {"rules": []}},'
+        .. '{"name": "' .. karabiner.PASSTHROUGH_PROFILE .. '", "selected": false,'
+        .. ' "simple_modifications": [{"from": {"key_code": "a"}, "to": [{"key_code": "b"}]}],'
+        .. ' "complex_modifications": {"rules": [{"description": "stray", "manipulators": []}]},'
+        .. ' "devices": [{"identifiers": {"is_keyboard": true}}]}'
+        .. ']}'
+    local m = machine(with_assets(dirty))
+    t.eq(m.k.set_passthrough(true), true)
+    local sel = selected_profile(m)
+    t.eq(sel.name, karabiner.PASSTHROUGH_PROFILE)
+    t.eq(sel.simple_modifications, {})
+    t.eq(sel.complex_modifications.rules, {})
+    t.eq(sel.devices, {})
+end)
+
+t.test("a failed write on set_passthrough(true) or (false) recovers cleanly on retry", function()
+    local two = '{"profiles": ['
+        .. '{"name": "A", "selected": false, "simple_modifications": [], "complex_modifications": {"rules": []}},'
+        .. '{"name": "B", "selected": true, "simple_modifications": [], "complex_modifications": {"rules": []}}'
+        .. ']}'
+    local m = machine(with_assets(two))
+
+    m.fail_write = true
+    local ok, err = m.k.set_passthrough(true)
+    t.eq(ok, nil)
+    t.eq(type(err), "string")
+    t.eq(selected_profile(m).name, "B", "failed enter leaves B selected")
+
+    m.fail_write = false
+    t.eq(m.k.set_passthrough(true), true)
+    t.eq(selected_profile(m).name, karabiner.PASSTHROUGH_PROFILE, "retry enters passthrough")
+    t.eq(m.k.return_profile(), "B")
+
+    m.fail_write = true
+    ok, err = m.k.set_passthrough(false)
+    t.eq(ok, nil)
+    t.eq(type(err), "string")
+    t.eq(m.k.return_profile(), "B", "return profile kept on write failure")
+    t.eq(selected_profile(m).name, karabiner.PASSTHROUGH_PROFILE)
+
+    m.fail_write = false
+    t.eq(m.k.set_passthrough(false), true)
+    t.eq(selected_profile(m).name, "B", "retry restores B")
+    t.eq(m.k.return_profile(), nil)
+end)
+
 t.done("karabiner")

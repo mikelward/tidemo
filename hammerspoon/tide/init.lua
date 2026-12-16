@@ -55,6 +55,7 @@ local keys_hs = require("tide.keys_hs")
 local pinned_hs = require("tide.pinned_hs")
 local sitekeys = require("tide.sitekeys")
 local sitekeys_hs = require("tide.sitekeys_hs")
+local passthrough_hs = require("tide.passthrough_hs")
 local dashboard = require("tide.dashboard")
 local shots = require("tide.shots")
 local tap_mod = require("tide.tap")
@@ -129,6 +130,9 @@ local function bind_all(self)
         -- One bad or taken key mustn't stop the rest binding.
         local ok, h = pcall(hs.hotkey.bind, mods, b.key, fn, nil, b.repeating and fn or nil)
         if ok and h then
+            if self.is_passthrough and self.is_passthrough() then
+                h:disable()
+            end
             self.hotkeys[#self.hotkeys + 1] = h
             bound[#bound + 1] = b
         else
@@ -178,7 +182,8 @@ end
 -- work is flagged rather than silently dead.
 local function check_rule(self)
     local gaps = self.karabiner and keys.rule_gaps(self.adapter.read, os.getenv("HOME") or "", self.adapter.decode,
-        self.karabiner_rules ~= nil and self.karabiner_rules.swap)
+        self.karabiner_rules ~= nil and self.karabiner_rules.swap,
+        self.karabiner_rules and self.karabiner_rules.return_profile())
         or {}
     self.rule_gaps = gaps
     local said = table.concat(gaps, "\n")
@@ -192,7 +197,7 @@ end
 
 local function choose_super(self, announce)
     local super, karabiner = keys.super(self.adapter.read, self.adapter.running, os.getenv("HOME") or "",
-        self.adapter.decode)
+        self.adapter.decode, self.karabiner_rules and self.karabiner_rules.return_profile())
     -- Karabiner, or the Super key in its rules, may have changed, and a
     -- site's keys with them (sitekeys.rotated).
     local function check_sites()
@@ -451,19 +456,106 @@ function M.start(config)
     self.wm = wm_mod.new(self.adapter, config)
     -- An app's own close and quit keys, kept from a pinned window.
     self.pinned_keys = pinned_hs.new(hs, self.wm, self.adapter.log)
+    self.is_passthrough = function()
+        return self.passthrough ~= nil and self.passthrough.active == true
+    end
+    local function focused_title()
+        local id = self.adapter.focused()
+        return id and self.adapter.title(id)
+    end
     -- A site's own keys under the rotation, as Google Docs' find and
     -- replace (SPEC.md §7.2).
     self.site_keys = sitekeys_hs.new(hs, {
         rotated = function()
+            if self.is_passthrough() then
+                return false
+            end
             return sitekeys.rotated(self.karabiner, self.karabiner_rules and self.karabiner_rules.super())
         end,
         front = self.adapter.frontmost_app,
-        title = function()
-            local id = self.adapter.focused()
-            return id and self.adapter.title(id)
-        end,
+        title = focused_title,
         log = self.adapter.log,
     })
+    -- Remote desktop keyboard passthrough (SPEC.md §7.2): while a remote
+    -- desktop session has focus, switch Karabiner to a clean profile and pause
+    -- tide's own key hooks so every key (including Super) reaches the remote
+    -- machine untouched.
+    if config.passthrough ~= false then
+        self.passthrough = passthrough_hs.new({
+            front = function()
+                local id = self.adapter.focused()
+                if id and self.wm.parked[id] then
+                    return nil
+                end
+                return self.adapter.frontmost_app()
+            end,
+            title = focused_title,
+            on_change = function(active)
+                local in_karabiner = self.karabiner_rules ~= nil and self.karabiner_rules.has_config()
+                if active then
+                    if self.resize and self.wm.holds and self.wm.holds.resize then
+                        self.resize:exit()
+                    end
+                    if self.keys_hs and self.keys_hs.recording ~= "" then
+                        self.keys_hs.stop()
+                    end
+                    for _, h in ipairs(self.hotkeys or {}) do
+                        h:disable()
+                    end
+                    if self.pinned_keys then
+                        self.pinned_keys.pause(true)
+                    end
+                    if self.compose then
+                        self.compose.pause(true)
+                    end
+                    if self.site_keys then
+                        self.site_keys.check()
+                    end
+                    if self.tap then
+                        self.tap:other()
+                    end
+                    local ok = true
+                    if self.karabiner_rules then
+                        ok = self.karabiner_rules.set_passthrough(true) == true
+                    end
+                    if not in_karabiner and self.apply_keys then
+                        self.apply_keys()
+                    end
+                    return ok
+                else
+                    local ok = true
+                    if self.karabiner_rules then
+                        ok = self.karabiner_rules.set_passthrough(false) == true
+                    end
+                    if not in_karabiner and self.apply_keys then
+                        self.apply_keys()
+                    end
+                    if not (self.keys_hs and self.keys_hs.recording ~= "") then
+                        for _, h in ipairs(self.hotkeys or {}) do
+                            h:enable()
+                        end
+                    end
+                    if self.pinned_keys then
+                        self.pinned_keys.pause(false)
+                    end
+                    if self.compose then
+                        self.compose.pause(false)
+                    end
+                    if self.site_keys then
+                        self.site_keys.check()
+                    end
+                    return ok
+                end
+            end,
+            restore = function()
+                if self.karabiner_rules then
+                    return self.karabiner_rules.set_passthrough(false) == true
+                end
+                return true
+            end,
+            log = self.adapter.log,
+        })
+    end
     -- Hammerspoon's console floats (rules.lua) at a floating window level of
     -- its own, so no tile's raise can bury it (SPEC.md §5.1).
     local ok, err = pcall(hs.console.level, hs.drawing.windowLevels.floating)
@@ -474,6 +566,9 @@ function M.start(config)
         enabled = config.focus_follows_mouse ~= false,
         keep_focus = config.keep_focus,
         super_held = function()
+            if self.is_passthrough() then
+                return false
+            end
             return keys.super_held(self.super, hs.eventtap.checkKeyboardModifiers())
         end,
     })
@@ -505,6 +600,9 @@ function M.start(config)
     end, function(id)
         self.wm:focused(id)
         self.site_keys.check()
+        if self.passthrough and self.passthrough_ready then
+            self.passthrough.check()
+        end
         -- Focus may have gone to a window tide doesn't manage, which
         -- changes nothing else.
         if self.dim then
@@ -521,8 +619,11 @@ function M.start(config)
         self.wm:unminimized(id)
     end, function(id)
         self.wm:retitled(id)
-        -- A tab switch changes the title, and maybe the site.
+        -- A tab switch changes the title, and maybe the site or remote desktop.
         self.site_keys.check()
+        if self.passthrough and self.passthrough_ready then
+            self.passthrough.check()
+        end
     end)
     -- Notifications and bells want attention (SPEC.md §14.2).
     -- Banners under tide's bar move down below it (SPEC.md §8).
@@ -540,6 +641,9 @@ function M.start(config)
     end, self.adapter.log)
     -- Quitting or reloading Hammerspoon brings back every hidden window.
     hs.shutdownCallback = function()
+        if self.passthrough then
+            self.passthrough.stop()
+        end
         self.wm:restore_all()
         -- A paste under way has the selection on the pasteboard: the
         -- clipboard goes back first.
@@ -554,6 +658,9 @@ function M.start(config)
     end
     self.resize = resize_mode(self)
     self.wm.enter_resize_mode = function()
+        if self.is_passthrough() then
+            return
+        end
         self.resize:enter()
     end
     -- Super+Shift+R, as the switcher's Reload tide does.
@@ -589,15 +696,22 @@ function M.start(config)
             prompting = function()
                 return self.prompt ~= nil and self.prompt.is_open()
             end,
+            passthrough = self.is_passthrough,
         })
     end
     self.mouse = adapter_mod.mouse(function(flags)
+        if self.is_passthrough() then
+            return false
+        end
         return keys.is_super(self.super, flags)
     end, {
         selected = function()
             self.middle_paste.selected()
         end,
         paste = function(x, y)
+            if self.is_passthrough() then
+                return false
+            end
             return self.middle_paste.click(x, y)
         end,
         released = function()
@@ -1025,7 +1139,11 @@ function M.start(config)
             end
             return
         else
-            capslock.follow(self.caps_state, { caps = caps, pc = pc }, self.adapter.run, self.adapter.log)
+            if self.is_passthrough() then
+                capslock.follow(self.caps_state, { caps = false, pc = false }, self.adapter.run, self.adapter.log)
+            else
+                capslock.follow(self.caps_state, { caps = caps, pc = pc }, self.adapter.run, self.adapter.log)
+            end
         end
         finish_karabiner()
     end
@@ -1243,8 +1361,10 @@ function M.start(config)
         end
     end)
     self.tap_watch = adapter_mod.taps(function(flags)
-        local none = not (flags.cmd or flags.alt or flags.ctrl or flags.shift or flags.fn)
-        self.tap:flags(not none and keys.super_alone(self.super, flags), none, hs.timer.secondsSinceEpoch())
+        if not self.is_passthrough() then
+            local none = not (flags.cmd or flags.alt or flags.ctrl or flags.shift or flags.fn)
+            self.tap:flags(not none and keys.super_alone(self.super, flags), none, hs.timer.secondsSinceEpoch())
+        end
         -- Cmd+Tab switches apps when Command goes up (SPEC.md §14.1).
         self.wm:modifiers(flags.cmd or false)
         -- Alt+Tab's choosing ends as Alt comes up (SPEC.md §7.2).
@@ -1306,6 +1426,9 @@ function M.start(config)
         self.tray.update()
         self.dim.update()
         self.publish_workspace()
+        if self.passthrough and self.passthrough_ready then
+            self.passthrough.check()
+        end
         if self.settings then
             self.settings.workspaces_changed()
         end
@@ -1324,6 +1447,9 @@ function M.start(config)
     self.wm:changed()
     self.attention_timer = hs.timer.doEvery(M.ATTENTION_POLL, function()
         self.wm:poll_attention()
+        if self.passthrough and self.passthrough_ready then
+            self.passthrough.check()
+        end
         -- A title can change without focus moving; the bar sends only what
         -- changed.
         if self.bar then
@@ -1443,6 +1569,10 @@ function M.start(config)
     self.set_mouse("event")
     check_karabiner_rules(self)
     choose_super(self, true)
+    self.passthrough_ready = true
+    if self.passthrough then
+        self.passthrough.check()
+    end
     check_linearmouse(self)
     if self.bar and self.bar_position == "top" and self.adapter.hides_menu_bar and self.adapter.hides_menu_bar() then
         self.adapter.notify(checklist.MENU_BAR_NOTICE)

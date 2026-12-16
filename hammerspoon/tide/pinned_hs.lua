@@ -22,17 +22,27 @@ M.KEYS = {
 }
 
 function M.new(hs, wm, log)
-    local self = { keys = {}, on = false }
+    local self = { keys = {}, on = false, paused = false }
+    local function sync()
+        local active = self.on and not self.paused
+        for _, hk in ipairs(self.keys) do
+            if active then
+                hk:enable()
+            else
+                hk:disable()
+            end
+        end
+    end
     for _, k in ipairs(M.KEYS) do
         local hk
         local ok, made = pcall(hs.hotkey.new, k.mods, k.key, function()
-            if wm:pinned_key() then
+            if not self.paused and wm:pinned_key() then
                 return
             end
             -- Not pinned any more: the key is the app's.
             hk:disable()
             hs.eventtap.keyStroke(k.mods, k.key, 0)
-            if self.on then
+            if self.on and not self.paused then
                 hk:enable()
             end
         end)
@@ -46,13 +56,11 @@ function M.new(hs, wm, log)
     -- `ws`: the workspace the focused window is pinned on, or nil.
     function self.set(ws)
         self.on = ws ~= nil
-        for _, hk in ipairs(self.keys) do
-            if self.on then
-                hk:enable()
-            else
-                hk:disable()
-            end
-        end
+        sync()
+    end
+    function self.pause(paused)
+        self.paused = paused == true
+        sync()
     end
     wm.on_pinned_focus = self.set
     return self
