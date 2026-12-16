@@ -400,4 +400,25 @@ t.test("with nothing pinned, focus changes never ask macOS which window is focus
     t.eq(asks, before)
 end)
 
+t.test("pinned_hs.pause releases Cmd+W/Q during passthrough and restores them after", function()
+    local a, wm = setup({ workspace_settings = PINNED })
+    local hs = fake_hs()
+    local pinned = pinned_hs.new(hs, wm, function() end)
+    open(a, wm, 2, { name = "Gmail" })
+    a.focus_ = 2
+    wm:focused(2)
+    t.eq(hs.held(), { "cmd+w", "cmd+shift+w", "cmd+q" })
+
+    pinned.pause(true)
+    t.eq(hs.held(), {})
+    t.eq(hs.press("cmd+w"), "app")
+
+    -- Focus updates while paused stay disabled until unpaused.
+    wm:focused(2)
+    t.eq(hs.held(), {})
+
+    pinned.pause(false)
+    t.eq(hs.held(), { "cmd+w", "cmd+shift+w", "cmd+q" })
+end)
+
 t.done("workspace_settings")

@@ -54,7 +54,7 @@ function M.new(hs, d)
     local tap = hs.eventtap.new({ hs.eventtap.event.types.keyDown }, function(e)
         local key = hs.keycodes.map[e:getKeyCode()]
         local flags = e:getFlags()
-        if not homeend.wants(key, flags) or d.prompting() then
+        if not homeend.wants(key, flags) or d.prompting() or (d.passthrough and d.passthrough()) then
             return false
         end
         local ok, bundle, focused, err = pcall(focus)

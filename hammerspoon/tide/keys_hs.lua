@@ -207,8 +207,10 @@ function M.new(tide)
         end
         if self.recording ~= "" then
             self.recording = ""
-            for _, h in ipairs(tide.hotkeys or {}) do
-                h:enable()
+            if not (tide.is_passthrough and tide.is_passthrough()) then
+                for _, h in ipairs(tide.hotkeys or {}) do
+                    h:enable()
+                end
             end
             refresh()
         end

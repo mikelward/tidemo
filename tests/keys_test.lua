@@ -693,4 +693,52 @@ t.test("Super+Shift+B reports a bug, as on tide's other platforms, and Super+B i
     t.eq(keys.does(found), "Report a bug")
 end)
 
+t.test("karabiner_ready, super and rule_gaps check the return profile during passthrough", function()
+    local cfg = {
+        profiles = {
+            {
+                name = "Other",
+                selected = false,
+                complex_modifications = { rules = {} },
+            },
+            {
+                name = "Work",
+                selected = false,
+                complex_modifications = {
+                    rules = {
+                        {
+                            description = "tide: Win+key sends Ctrl+Option+Command",
+                            manipulators = {
+                                { from = { key_code = "left_command" }, to_if_alone = { { key_code = "f20" } } },
+                            },
+                        },
+                    },
+                },
+            },
+            {
+                name = keys.PASSTHROUGH_PROFILE,
+                selected = true,
+                complex_modifications = { rules = {} },
+            },
+        },
+    }
+    local read = function()
+        return "{}"
+    end
+    local decode = function()
+        return cfg
+    end
+    local running = function(name)
+        return name == "Karabiner-Core-Service"
+    end
+    -- With return_profile="Work", tide still sees its rule and stays on Karabiner.
+    t.eq(keys.karabiner_ready(read, running, "/Users/me", decode, "Work"), true)
+    local mods, ready = keys.super(read, running, "/Users/me", decode, "Work")
+    t.eq(mods, keys.KARABINER)
+    t.eq(ready, true)
+    t.eq(#keys.rule_gaps(read, "/Users/me", decode, false, "Work") > 0, true)
+    -- With return_profile="Other" (which has no tide rule), karabiner_ready is false.
+    t.eq(keys.karabiner_ready(read, running, "/Users/me", decode, "Other"), false)
+end)
+
 t.done("keys")

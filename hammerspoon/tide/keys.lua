@@ -563,28 +563,61 @@ local function is_our_rule(description)
     return false
 end
 
+-- Karabiner profile tide switches to while a remote desktop window has focus
+-- (karabiner.lua's PASSTHROUGH_PROFILE). While it's selected, rule checks
+-- read the profile tide will return to, so tide doesn't fall back to Option.
+M.PASSTHROUGH_PROFILE = "tide passthrough"
+
 -- tide's rule in the selected Karabiner profile, if it has one that's on.
 -- Each profile keeps its own rules, so a rule left in another profile
 -- doesn't count. Nor does one turned off in Karabiner's window, which
 -- keeps its copy, marked "enabled": false, and sends none of its keys
 -- (dashboard/karabiner.js's ruleStates reads it the same way).
-local function our_rule(config)
-    for _, p in ipairs(type(config) == "table" and config.profiles or {}) do
-        if p.selected then
-            local cm = p.complex_modifications or {}
-            for _, r in ipairs(cm.rules or {}) do
-                if is_our_rule(r.description) and r.enabled ~= false then
-                    return r
+local function our_rule(config, return_profile)
+    local profiles = type(config) == "table" and config.profiles or {}
+    local target
+    for _, p in ipairs(profiles) do
+        if type(p) == "table" and p.selected then
+            target = p
+            break
+        end
+    end
+    if not target then
+        return nil
+    end
+    if target.name == M.PASSTHROUGH_PROFILE then
+        target = nil
+        if type(return_profile) == "string" and return_profile ~= "" and return_profile ~= M.PASSTHROUGH_PROFILE then
+            for _, p in ipairs(profiles) do
+                if type(p) == "table" and p.name == return_profile then
+                    target = p
+                    break
                 end
             end
+        end
+        if not target then
+            for _, p in ipairs(profiles) do
+                if type(p) == "table" and p.name ~= M.PASSTHROUGH_PROFILE then
+                    target = p
+                    break
+                end
+            end
+        end
+        if not target then
             return nil
+        end
+    end
+    local cm = target.complex_modifications or {}
+    for _, r in ipairs(cm.rules or {}) do
+        if is_our_rule(r.description) and r.enabled ~= false then
+            return r
         end
     end
     return nil
 end
 
-local function profile_has_rule(config)
-    return our_rule(config) ~= nil
+local function profile_has_rule(config, return_profile)
+    return our_rule(config, return_profile) ~= nil
 end
 
 local function same_set(list, want)
@@ -695,9 +728,9 @@ end
 -- says that). Read from karabiner.json, as karabiner_ready reads it.
 -- `swapped`: Karabiner swaps the modifiers, so tide's copy has the swap in
 -- it (karabiner.lua's swap).
-function M.rule_gaps(read, home, decode, swapped)
+function M.rule_gaps(read, home, decode, swapped, return_profile)
     local text = read(home .. "/.config/karabiner/karabiner.json")
-    local rule = text and our_rule(decode(text))
+    local rule = text and our_rule(decode(text), return_profile)
     if rule and swapped then
         rule = M.unswap(rule)
     end
@@ -770,9 +803,9 @@ end
 -- file's text or nil, `decode` turns JSON into a table or nil, and
 -- `running` says whether a process name is live; all come from the adapter,
 -- so this tests without a Mac.
-function M.karabiner_ready(read, running, home, decode)
+function M.karabiner_ready(read, running, home, decode, return_profile)
     local text = read(home .. "/.config/karabiner/karabiner.json")
-    if not text or not profile_has_rule(decode(text)) then
+    if not text or not profile_has_rule(decode(text), return_profile) then
         return false
     end
     -- The service's process name changed in Karabiner-Elements 15
@@ -780,8 +813,8 @@ function M.karabiner_ready(read, running, home, decode)
     return running("Karabiner-Core-Service") or running("karabiner_grabber")
 end
 
-function M.super(read, running, home, decode)
-    if M.karabiner_ready(read, running, home, decode) then
+function M.super(read, running, home, decode, return_profile)
+    if M.karabiner_ready(read, running, home, decode, return_profile) then
         return M.KARABINER, true
     end
     return M.OPTION, false

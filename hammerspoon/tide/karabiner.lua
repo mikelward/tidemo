@@ -52,6 +52,11 @@ M.SEEN_KEY = "tide.karabiner_seen"
 M.SWAP_KEY = "tide.karabiner_swap"
 M.SWAP_OWNED_KEY = "tide.karabiner_swap_owned"
 M.APPLE_KEY = "tide.apple_keyboards"
+-- The clean Karabiner profile tide switches to while a remote desktop window
+-- has focus, and the normal profile to return to, kept in hs.settings so a
+-- crash or reload still restores it.
+M.PASSTHROUGH_PROFILE = "tide passthrough"
+M.RETURN_PROFILE_KEY = "tide.karabiner_return_profile"
 -- Karabiner's command line, which lists the keyboards connected.
 M.CLI = "/Library/Application Support/org.pqrs/Karabiner-Elements/bin/karabiner_cli"
 -- dashboard/karabiner.js, beside this file.
@@ -138,6 +143,7 @@ function M.new(deps)
             end) .. ";",
             "const ORDER = " .. js_list(M.ORDER, js) .. ";",
             "const SWAP = " .. (self.swap and "true" or "false") .. ";",
+            "const RETURN_PROFILE = " .. js(type(deps.get(M.RETURN_PROFILE_KEY)) == "string" and deps.get(M.RETURN_PROFILE_KEY) or "") .. ";",
         }
         for name, value in pairs(bind or {}) do
             vars[#vars + 1] = "const " .. name .. " = " .. value .. ";"
@@ -271,17 +277,17 @@ function M.new(deps)
                 description: r.description, label: r.label, file: r.file, on: states ? states[i].on : false,
             }));
             if (CONFIG === null) return { rules: view(null), errors: a.errors, missing: true };
-            const sw = WANT === null ? null : K.withSwaps(CONFIG, WANT, OWNED);
+            const sw = WANT === null ? null : K.withSwaps(CONFIG, WANT, OWNED, RETURN_PROFILE);
             if (sw && sw.error) return { rules: view(null), errors: a.errors, error: sw.error, swapError: sw.error };
             const config = (sw && sw.text) ?? CONFIG;
-            const s = K.synced(config, rules, SEEN, ORDER, SUPER_FILE, SUPER_PREFIXES, a.errors.length > 0);
+            const s = K.synced(config, rules, SEEN, ORDER, SUPER_FILE, SUPER_PREFIXES, a.errors.length > 0, RETURN_PROFILE);
             if (s.error) return { rules: view(null), errors: a.errors, error: s.error };
-            const st = K.ruleStates(s.text ?? config, rules);
+            const st = K.ruleStates(s.text ?? config, rules, RETURN_PROFILE);
             // No text, not a null one, when nothing changed: a JSON null
             // needn't come back to Lua as nil. `before` is the rules as the
             // file has them now, for when the new text can't be saved.
             return {
-                rules: view(st.states), before: view(K.ruleStates(CONFIG, rules).states), errors: a.errors,
+                rules: view(st.states), before: view(K.ruleStates(CONFIG, rules, RETURN_PROFILE).states), errors: a.errors,
                 text: s.text ?? (sw && sw.text) ?? undefined, updated: s.updated, enabled: s.enabled, replaced: s.replaced, super: s.super,
                 swaps: sw ? { profile: sw.profile, owned: sw.owned, renamed: sw.renamed } : undefined,
             };
@@ -369,7 +375,7 @@ function M.new(deps)
             return nil, M.NO_CONFIG
         end
         local list = files()
-        local v, err = run("return K.withRule(CONFIG, K.assetRules(FILES, SWAP).rules, DESC, ON, ORDER);", list, {
+        local v, err = run("return K.withRule(CONFIG, K.assetRules(FILES, SWAP).rules, DESC, ON, ORDER, RETURN_PROFILE);", list, {
             CONFIG = js(config),
             DESC = js(description),
             ON = on and "true" or "false",
@@ -469,7 +475,7 @@ function M.new(deps)
         local changed = false
         local config = deps.read(config_path)
         if config and config:find(M.MAC_KEYBOARDS_DESCRIPTION, 1, true) then
-            local v, err = run("return K.withoutRule(CONFIG, DESC);", {}, {
+            local v, err = run("return K.withoutRule(CONFIG, DESC, RETURN_PROFILE);", {}, {
                 CONFIG = js(config),
                 DESC = js(M.MAC_KEYBOARDS_DESCRIPTION),
             })
@@ -563,6 +569,62 @@ function M.new(deps)
             return nil, self.swap_error
         end
         deps.set(M.SWAP_KEY, swap)
+        return true
+    end
+
+    -- The profile tide will return to once passthrough ends, or nil.
+    function self.return_profile()
+        local name = deps.get(M.RETURN_PROFILE_KEY)
+        return type(name) == "string" and name ~= "" and name or nil
+    end
+
+    -- Switch Karabiner into or out of M.PASSTHROUGH_PROFILE (SPEC.md §7.2):
+    -- `on` creates (or cleans) the empty passthrough profile, remembers the
+    -- active profile in hs.settings, and selects passthrough; false switches
+    -- back and clears the saved name. A no-op when karabiner.json isn't there
+    -- (Karabiner isn't set up) or when leaving while already on a normal
+    -- profile. Returns true, or nil and why.
+    function self.set_passthrough(on)
+        local config = deps.read(config_path)
+        if not config then
+            if not on and deps.get(M.RETURN_PROFILE_KEY) ~= nil then
+                deps.set(M.RETURN_PROFILE_KEY, nil)
+            end
+            return true
+        end
+        local v, err = run("return K.withPassthrough(CONFIG, ON, RETURN_PROFILE);", {}, {
+            CONFIG = js(config),
+            ON = on and "true" or "false",
+        })
+        if not v then
+            deps.log("passthrough: " .. tostring(err))
+            return nil, err
+        end
+        if v.error then
+            deps.log("passthrough: " .. tostring(v.error))
+            return nil, v.error
+        end
+        if on then
+            if type(v.returnProfile) == "string" and v.returnProfile ~= "" then
+                deps.set(M.RETURN_PROFILE_KEY, v.returnProfile)
+            end
+            if type(v.text) == "string" then
+                if not save(v.text) then
+                    return nil, "couldn't save karabiner.json"
+                end
+                last = nil
+            end
+            return true
+        end
+        if type(v.text) == "string" then
+            if not save(v.text) then
+                return nil, "couldn't save karabiner.json"
+            end
+            last = nil
+        end
+        if deps.get(M.RETURN_PROFILE_KEY) ~= nil then
+            deps.set(M.RETURN_PROFILE_KEY, nil)
+        end
         return true
     end
 

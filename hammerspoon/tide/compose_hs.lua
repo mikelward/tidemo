@@ -85,6 +85,16 @@ function M.new(hs, log)
         log("compose: couldn't bind F18 for Compose")
     end
     return {
+        pause = function(paused)
+            if paused then
+                stop()
+                if hotkey then
+                    hotkey:disable()
+                end
+            elseif hotkey then
+                hotkey:enable()
+            end
+        end,
         stop = function()
             stop()
             if hotkey then

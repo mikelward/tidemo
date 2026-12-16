@@ -88,6 +88,9 @@ local function world()
         prompting = function()
             return w.prompting == true
         end,
+        passthrough = function()
+            return w.passthrough == true
+        end,
     })
     -- A key going down: what the app gets, as "key" with its modifiers,
     -- or nil when the tap swallowed it.
@@ -234,6 +237,17 @@ t.test("nothing focused, or no editable ancestor, isn't a failure", function()
     w.attr_errs = { AXEditableAncestor = "kAXErrorAttributeUnsupported (-25205)" }
     t.eq(w.press("home"), "cmd+left")
     t.eq(w.logs, { "Home and End: started" })
+end)
+
+t.test("during passthrough, Home and End pass through unchanged without asking Accessibility", function()
+    local w = world()
+    w.focused = { AXRole = "AXTextField" }
+    w.passthrough = true
+    t.eq(w.press("home"), "home")
+    t.eq(w.press("end", { shift = true }), "shift+end")
+    t.eq(w.asked, 0)
+    w.passthrough = false
+    t.eq(w.press("home"), "cmd+left")
 end)
 
 t.done("homeend_hs_test")
