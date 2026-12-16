@@ -905,6 +905,95 @@ t.test("a new browser window on a new workspace stays there, though the browser'
     t.eq(wm.current, "proj")
 end)
 
+t.test("creating a workspace with the name prompt and launching a browser stays on the new workspace", function()
+    local a, wm = setup(1)
+    a.wins[1].app = "com.brave.Browser"
+    wm.windows[1].app = "com.brave.Browser"
+    a.focus_ = 1
+    wm:focused(1)
+
+    -- hs.chooser is a non-activating panel: holding_keyboard is true, own_front stays false.
+    wm:hold("prompt", true)
+    t.eq(a.own_front(), false)
+    wm:key_down("return", false)
+    wm:hold("prompt", false)
+    wm:show("me", nil, true)
+    a.tick()
+
+    -- Launching browser1 via Super+G activates Brave's parked window on "in" first.
+    a.clock = a.clock + 0.5
+    wm:act("app", { run = "browser1", new = true })
+    a.clock = a.clock + 0.4
+    a.focus_ = 1
+    wm:focused(1)
+    t.eq(wm.current, "me", "Return in the name prompt must not pull focus back to in")
+
+    -- The new browser window lands on "me".
+    a.clock = a.clock + 0.2
+    a.add(2, { app = "com.brave.Browser" })
+    wm:schedule()
+    a.tick()
+    t.eq(wm.windows[2].ws, "me")
+    t.eq(wm.current, "me")
+end)
+
+t.test("Return before switching workspaces or closing a window doesn't follow focus to a parked window, while Spotlight Return still does", function()
+    -- Case 1: Return in a regular window right before switching workspaces.
+    local a, wm = setup(1)
+    a.wins[1].app = "com.brave.Browser"
+    wm.windows[1].app = "com.brave.Browser"
+    a.focus_ = 1
+    wm:focused(1)
+    wm:key_down("return", false)
+    wm:show("me", nil, true)
+    a.tick()
+    a.clock = a.clock + 0.3
+    a.focus_ = 1
+    wm:focused(1)
+    t.eq(wm.current, "me", "Return before a workspace switch can't pull back to the old workspace")
+
+    -- Case 2: Return right before closing the last window of an app on this workspace.
+    a, wm = setup(1)
+    a.wins[1].app = "com.brave.Browser"
+    wm.windows[1].app = "com.brave.Browser"
+    a.focus_ = 1
+    wm:focused(1)
+    wm:show("fo", nil, true)
+    a.add(2, { app = "com.brave.Browser" })
+    wm:sync()
+    a.focus_ = 2
+    a.own = false
+    wm:focused(2)
+    t.eq(wm.current, "fo")
+    t.eq(a.own_front(), false)
+    wm:key_down("return", false)
+    a.clock = a.clock + 0.4
+    -- Window #2 closes and macOS passes focus to parked #1 on "in".
+    a.drop(2)
+    a.focus_ = 1
+    wm:focused(1)
+    t.eq(wm.current, "fo", "closing a window after Return must not jump to the app's parked window")
+
+    -- Case 3 (positive direction): Return in Spotlight when nothing closed or switched still follows.
+    a, wm = setup(1)
+    a.wins[1].app = "com.brave.Browser"
+    wm.windows[1].app = "com.brave.Browser"
+    a.focus_ = 1
+    wm:focused(1)
+    wm:show("fo", nil, true)
+    a.add(2, { app = "net.kovidgoyal.kitty" })
+    wm:sync()
+    a.focus_ = 2
+    a.own = false
+    wm:focused(2)
+    t.eq(a.own_front(), false)
+    wm:key_down("return", false)
+    a.clock = a.clock + 0.2
+    a.focus_ = 1
+    wm:focused(1)
+    t.eq(wm.current, "in", "genuine Spotlight Return still follows focus to the chosen parked window")
+end)
+
 t.test("Super+T opens a new terminal window every time, on this workspace, as tide's does", function()
     local a, wm = setup(1)
     a.wins[1].app = "net.kovidgoyal.kitty"
