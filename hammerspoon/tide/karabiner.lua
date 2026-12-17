@@ -265,7 +265,7 @@ function M.new(deps)
             key = key .. f.name .. "\0" .. f.text .. "\0"
         end
         local want = want_js()
-        key = key .. tostring(deps.running()) .. tostring(self.swap) .. want
+        key = key .. tostring(deps.running()) .. tostring(self.swap) .. want .. "\0" .. (self.return_profile() or "")
         if key == last and not force then
             return self.state
         end
@@ -562,8 +562,9 @@ function M.new(deps)
         local swap = want.swap == true
         local moved = swap ~= prev
         self.swap = swap
-        self.check(true, moved)
+        self.check(self.swap_error ~= nil, moved)
         if self.swap_error then
+            last = nil
             self.want = prev_want
             self.swap = prev
             return nil, self.swap_error

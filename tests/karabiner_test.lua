@@ -988,4 +988,33 @@ t.test("a failed write on set_passthrough(true) or (false) recovers cleanly on r
     t.eq(m.k.return_profile(), nil)
 end)
 
+t.test("set_swaps skips JavaScript when nothing changed, and still runs on changes or after an error", function()
+    local m = machine(with_assets(EMPTY_CONFIG, { ["pc-terminal.json"] = SWAP_RULE }))
+    t.eq(m.k.set_swaps({ swap = true, compose = false, apple = {} }), true)
+    -- One check after writing caches the steady-state config.
+    m.k.check()
+    local runs = m.runs
+
+    -- Repeating the same set_swaps (e.g. on wake or unlock) runs no JS.
+    t.eq(m.k.set_swaps({ swap = true, compose = false, apple = {} }), true)
+    t.eq(m.runs, runs, "unchanged set_swaps skips JavaScript")
+
+    -- A newly connected Apple keyboard changes want, so JS runs and updates swaps.
+    t.eq(m.k.set_swaps({ swap = true, compose = false, apple = { { vendor_id = 1452, product_id = 628 } } }), true)
+    t.eq(m.runs > runs, true, "new Apple keyboard runs JavaScript")
+    t.eq(#profile(m).devices, 1)
+
+    -- A failed write clears the cache so the next identical set_swaps retries and succeeds.
+    m.k.check()
+    m.fail_write = true
+    local ok, err = m.k.set_swaps({ swap = false, compose = false, apple = {} })
+    t.eq(ok, nil)
+    t.eq(type(err), "string")
+    m.fail_write = false
+    local before_retry = m.runs
+    t.eq(m.k.set_swaps({ swap = false, compose = false, apple = {} }), true)
+    t.eq(m.runs > before_retry, true, "retry after failure runs JavaScript")
+    t.eq(swaps_of(profile(m).simple_modifications), {})
+end)
+
 t.done("karabiner")
