@@ -1397,7 +1397,12 @@ the home workspace, the first standing one (§6.1), which is "in" unless
   - **Apps** the helpers open with `open` get it through `open --env
     NAME=value`, added in macOS 13 *(unverified on macOS 26)*. That covers a
     new process only: `open -na` starts one, as the browser keys do, but
-    an app that's already running gets nothing.
+    an app that's already running gets nothing. If `open` exits non-zero
+    for an app that exists on disk (such as an Intel-only app on Apple
+    Silicon when Rosetta isn't installed, where `open(1)` suppresses
+    prompts), tide logs why and retries through `NSWorkspace` with
+    `promptsUserIfNeeded = true` and the same environment, so macOS shows
+    its own dialog as Finder does.
   - **kitty** on Super+T: Cmd+N to a running kitty starts a shell with
     kitty's environment from when it launched. tide instead asks kitty
     for the window through its remote control, `kitten @ launch
@@ -3815,7 +3820,7 @@ Each one names a workaround, or says there is none.
 |---|---|
 | tide's switcher, name prompt, dashboard or resize mode is open | It keeps it until it closes. Focus follows mouse pauses meanwhile (§5.2). |
 | A new window from the app you're in: a dialog, a second window | **Yes**, as tide for Linux (tide for Linux §14.1). |
-| The first window of an app you launched from tide (the switcher, an app key) | **Yes**, if you haven't typed, clicked or moved focus with a key since. The grant lasts 5 s and is used once. |
+| The first window of an app you launched from tide (the switcher, an app key) | **Yes**, if you haven't typed, clicked or moved focus with a key since. The grant lasts 5 s and is used once. System launch prompts (`CoreServicesUIAgent`, `SecurityAgent` — Rosetta install, Gatekeeper, authentication) also keep focus while a grant is active, without spending it. |
 | What a click starts: a Dock icon, a link, a notification, a menu item | **Yes**, within 5 s, once, if you haven't typed or clicked since: an app's first window, or for a menu item, any window, since About This Mac is a window of System Settings, which may be open already. Focus follows mouse passing over a tile meanwhile doesn't end it. Whether a menu is open is read at each click (`hs.window.list(true)`, a few milliseconds). |
 | A window started from the focused terminal (`open .` in kitty) | **Yes**, on the same terms *(how tide learns of it unsettled; tide for Linux's shell tells its guard, tide for Linux §14.3)*. |
 | A notification you click | **Yes**: the click was yours (§10). |

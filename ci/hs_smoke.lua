@@ -1335,6 +1335,32 @@ local function check_click_away(after)
     end)
 end
 
+-- Interactive NSWorkspace fallback (hs_adapter.open_app_script): verify
+-- its JXA ObjC bridge selectors, NSWorkspaceOpenConfiguration, and async
+-- completionHandler work on a real Mac without error. TextEdit is already
+-- running, so opening it activates it cleanly without leaving extra apps.
+local function check_interactive_open(after)
+    local path = hs.application.pathForBundleID(APP)
+    if type(path) ~= "string" or path == "" then
+        fail("interactive open: no path for %s", APP)
+        after()
+        return
+    end
+    local script = require("tide.hs_adapter").open_app_script(path, { TIDE_WORKSPACE = "smoke" }, 15000)
+    if not tide.adapter.run("/usr/bin/osascript", { "-l", "JavaScript", "-e", script }, function(code, err, out)
+        local status = (out or ""):match("^%s*(.-)%s*$")
+        if code ~= 0 or status ~= "ok" then
+            fail("interactive open: osascript exited %d (out=%q err=%q)", code, status, tostring(err))
+        else
+            say("interactive open: NSWorkspace open_app_script completed with ok")
+        end
+        after()
+    end) then
+        fail("interactive open: couldn't start osascript")
+        after()
+    end
+end
+
 local function check_tiling()
     if not hs.accessibilityState() then
         fail("tiling: Hammerspoon doesn't have Accessibility on this runner")
@@ -1378,7 +1404,9 @@ local function check_tiling()
                             check_middle_paste(function()
                                 check_centered_bar(function()
                                     check_click_away(function()
-                                        check_workspace_keys(finish)
+                                        check_workspace_keys(function()
+                                            check_interactive_open(finish)
+                                        end)
                                     end)
                                 end)
                             end)
