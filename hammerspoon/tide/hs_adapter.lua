@@ -8,6 +8,7 @@ local brand = require("tide.brand")
 local kitty = require("tide.kitty")
 local loginenv = require("tide.loginenv")
 local middlepaste = require("tide.middlepaste")
+local names = require("tide.names")
 local notchbar = require("tide.notchbar")
 local notices = require("tide.notices")
 local rules = require("tide.rules")
@@ -92,6 +93,64 @@ function M.session(log)
         return nil
     end
     return boot .. ":" .. pid
+end
+
+-- JavaScript for `/usr/bin/osascript -l JavaScript`, through its ObjC
+-- bridge: ask NSWorkspace to open the app bundle at `path` with `env`
+-- and `promptsUserIfNeeded = true`, so macOS shows its own dialog
+-- (installing Rosetta for an Intel app, Gatekeeper, or its error sheet)
+-- as Finder does, instead of open(1)'s non-interactive failure. Waits
+-- on the script's run loop for the completion handler and prints "ok",
+-- "canceled", "timeout", or "error:<message>".
+function M.open_app_script(path, env, timeout_ms)
+    local limit = tonumber(timeout_ms) or 300000
+    local lines = {
+        "ObjC.import('AppKit');",
+        "(function () {",
+        "  const url = $.NSURL.fileURLWithPath(" .. names.js_string(path) .. ");",
+        "  const cfg = $.NSWorkspaceOpenConfiguration.configuration;",
+        "  cfg.promptsUserIfNeeded = true;",
+    }
+    local keys = {}
+    for k in pairs(env or {}) do
+        keys[#keys + 1] = k
+    end
+    table.sort(keys)
+    if #keys > 0 then
+        lines[#lines + 1] = "  const env = $.NSMutableDictionary.dictionary;"
+        for _, k in ipairs(keys) do
+            lines[#lines + 1] = "  env.setObjectForKey($(" .. names.js_string(env[k]) .. "), $(" .. names.js_string(k) .. "));"
+        end
+        lines[#lines + 1] = "  cfg.environment = env;"
+    end
+    lines[#lines + 1] = "  let done = false;"
+    lines[#lines + 1] = "  let failure = null;"
+    lines[#lines + 1] = "  let canceled = false;"
+    lines[#lines + 1] = "  $.NSWorkspace.sharedWorkspace.openApplicationAtURLConfigurationCompletionHandler(url, cfg, function (app, err) {"
+    lines[#lines + 1] = "    if (err && !err.isNil()) {"
+    lines[#lines + 1] = "      const domain = err.domain && !err.domain.isNil() ? err.domain.js : '';"
+    lines[#lines + 1] = "      const code = Number(err.code);"
+    lines[#lines + 1] = "      if ((domain === 'NSCocoaErrorDomain' && code === 3072) || (domain === 'NSOSStatusErrorDomain' && code === -128)) {"
+    lines[#lines + 1] = "        canceled = true;"
+    lines[#lines + 1] = "      } else {"
+    lines[#lines + 1] = "        const desc = err.localizedDescription && !err.localizedDescription.isNil() ? err.localizedDescription.js : '';"
+    lines[#lines + 1] = "        failure = desc || ('error ' + code);"
+    lines[#lines + 1] = "      }"
+    lines[#lines + 1] = "    } else if (!app || app.isNil()) {"
+    lines[#lines + 1] = "      failure = 'application did not open';"
+    lines[#lines + 1] = "    }"
+    lines[#lines + 1] = "    done = true;"
+    lines[#lines + 1] = "  });"
+    lines[#lines + 1] = "  const deadline = Date.now() + " .. string.format("%d", limit) .. ";"
+    lines[#lines + 1] = "  while (!done && Date.now() < deadline) {"
+    lines[#lines + 1] = "    $.NSRunLoop.currentRunLoop.runUntilDate($.NSDate.dateWithTimeIntervalSinceNow(0.1));"
+    lines[#lines + 1] = "  }"
+    lines[#lines + 1] = "  if (!done) return 'timeout';"
+    lines[#lines + 1] = "  if (canceled) return 'canceled';"
+    lines[#lines + 1] = "  if (failure !== null) return 'error:' + failure;"
+    lines[#lines + 1] = "  return 'ok';"
+    lines[#lines + 1] = "})()"
+    return table.concat(lines, "\n")
 end
 
 function M.new()
@@ -730,15 +789,94 @@ function M.new()
         end, words)
     end
 
+    -- Path to an app bundle on disk, or nil when it isn't installed.
+    local function bundle_path(spec)
+        if type(spec.path) == "string" and spec.path ~= "" and hs.fs.attributes(spec.path) ~= nil then
+            return spec.path
+        end
+        local path = spec.bundle and hs.application.pathForBundleID and hs.application.pathForBundleID(spec.bundle)
+        if type(path) == "string" and path ~= "" and hs.fs.attributes(path) ~= nil then
+            return path
+        end
+    end
+
+    -- Ask LaunchServices to open `path` with macOS's own prompts on
+    -- (promptsUserIfNeeded), as Finder does: open(1) suppresses them, so
+    -- an Intel app without Rosetta fails with -10661 instead of offering
+    -- to install Rosetta. Runs through osascript as a task so waiting on
+    -- LaunchServices' completion handler never blocks Hammerspoon. Only
+    -- tried when `path` is on disk, so a missing app reports straight away.
+    local function open_interactively(path, env, label, on_fail)
+        if type(path) ~= "string" or path == "" or hs.fs.attributes(path) == nil then
+            on_fail()
+            return
+        end
+        local started = run("/usr/bin/osascript", { "-l", "JavaScript", "-e", M.open_app_script(path, env) }, function(code, err, out)
+            if code ~= 0 then
+                local why = (err or ""):match("[^\n]+") or ("exit " .. code)
+                a.log("interactive open of " .. label .. " failed: " .. why)
+                on_fail()
+                return
+            end
+            local status = (out or ""):match("^%s*(.-)%s*$")
+            if status == "ok" then
+                a.log("opened " .. label .. " interactively through NSWorkspace")
+            elseif status == "canceled" then
+                a.log("interactive open of " .. label .. " was canceled")
+            elseif status == "timeout" then
+                a.log("interactive open of " .. label .. " timed out")
+            elseif status:sub(1, 6) == "error:" then
+                local why = status:sub(7)
+                a.log("interactive open of " .. label .. " failed: " .. why)
+                a.notify("Couldn't open " .. label .. ": " .. why)
+            else
+                a.log("interactive open of " .. label .. " returned unexpected status: " .. status)
+                on_fail()
+            end
+        end)
+        if not started then
+            a.log("couldn't run osascript for interactive open of " .. label)
+            on_fail()
+        end
+    end
+
+    -- Open an app through open(1) with `env`, logging any failure and
+    -- falling back to NSWorkspace with promptsUserIfNeeded when the app
+    -- is on disk.
+    local function open_with_fallback(flag, target, env, path_fn)
+        local args = { flag, target }
+        for _, word in ipairs(env_words(env)) do
+            args[#args + 1] = "--env"
+            args[#args + 1] = word
+        end
+        local started = run("/usr/bin/open", args, function(code, err)
+            if code == 0 then
+                return
+            end
+            local detail = (err or ""):match("[^\n]+")
+            a.log("open " .. flag .. " " .. target .. " exited " .. code .. (detail and (": " .. detail) or ""))
+            open_interactively(path_fn(), env, target, function()
+                a.notify("Couldn't open " .. target .. ": " .. (detail or ("exit " .. code)))
+            end)
+        end)
+        if not started then
+            a.log("couldn't run open for " .. target)
+            open_interactively(path_fn(), env, target, function()
+                a.notify("Couldn't open " .. target)
+            end)
+        end
+    end
+
     -- Start an app key's app: by bundle ID, or one of tide's helpers
     -- through runenv, which gives it the login environment (tide §17,
     -- "PATH missing in keybinds"). `fresh` asks a running app for a new
     -- window, since opening it again would only bring its old windows
     -- forward. `env` (TIDE_WORKSPACE, SPEC.md §6.3) goes to a helper
     -- through env(1), and to an app through `open --env`, which reaches a
-    -- new process only *(unverified on macOS 26)*. A launch that fails says
-    -- so, with the first line of what it printed, rather than leaving the
-    -- key doing nothing.
+    -- new process only *(unverified on macOS 26)*. A launch that fails logs
+    -- why; if the app is on disk, it retries through NSWorkspace so macOS
+    -- can show its own dialog (such as installing Rosetta), otherwise it
+    -- notifies with the first line of what it printed.
     function a.launch(spec, fresh, env)
         local running = spec.bundle and hs.application.get(spec.bundle)
         if fresh and running then
@@ -746,18 +884,9 @@ function M.new()
             return
         end
         if spec.bundle then
-            local args = { "-b", spec.bundle }
-            for _, word in ipairs(env_words(env)) do
-                args[#args + 1] = "--env"
-                args[#args + 1] = word
-            end
-            if not run("/usr/bin/open", args, function(code, err)
-                if code ~= 0 then
-                    a.notify("Couldn't open " .. spec.bundle .. ((err or ""):match("[^\n]+") and ": " .. err:match("[^\n]+") or ""))
-                end
-            end) then
-                a.notify("Couldn't open " .. spec.bundle)
-            end
+            open_with_fallback("-b", spec.bundle, env, function()
+                return bundle_path(spec)
+            end)
             return
         end
         local args = env_words(env)
@@ -776,6 +905,7 @@ function M.new()
             end
         end)
         if not started then
+            a.log("couldn't run " .. spec.run)
             a.notify("Couldn't run " .. spec.run)
         end
     end
@@ -783,18 +913,9 @@ function M.new()
     -- An app found by path, with no bundle ID, from the switcher, with
     -- `env` as a.launch gives it.
     function a.open_app(path, env)
-        local args = { "-a", path }
-        for _, word in ipairs(env_words(env)) do
-            args[#args + 1] = "--env"
-            args[#args + 1] = word
-        end
-        if not run("/usr/bin/open", args, function(code, err)
-            if code ~= 0 then
-                a.notify("Couldn't open " .. path .. ": " .. ((err or ""):match("[^\n]+") or ("exit " .. code)))
-            end
-        end) then
-            a.notify("Couldn't open " .. path)
-        end
+        open_with_fallback("-a", path, env, function()
+            return path
+        end)
     end
 
     -- The Mac app an `inApps` entry from tide's files names, as
@@ -811,13 +932,16 @@ function M.new()
 
     -- One of home's apps by name, at login (SPEC.md §6.2): in the
     -- background (`open -g`), so it doesn't take focus. One that won't open,
-    -- such as a name with no app, says so, with what open printed.
+    -- such as a name with no app, logs and says so, with what open printed.
     function a.open_in_background(name)
         if not run("/usr/bin/open", { "-g", "-a", name }, function(code, err)
             if code ~= 0 then
-                a.notify("Couldn't open " .. name .. " on home: " .. ((err or ""):match("[^\n]+") or ("exit " .. code)))
+                local detail = (err or ""):match("[^\n]+")
+                a.log("open -g -a " .. name .. " exited " .. code .. (detail and (": " .. detail) or ""))
+                a.notify("Couldn't open " .. name .. " on home: " .. (detail or ("exit " .. code)))
             end
         end) then
+            a.log("couldn't run open for " .. name .. " on home")
             a.notify("Couldn't open " .. name .. " on home")
         end
     end

@@ -116,6 +116,13 @@ M.GRANT = 5
 -- be any app's, waits only M.GRANT, so an unrelated window can't take it.
 M.LAUNCH_WAIT = 60
 M.GRACE = 1
+-- System agents macOS may focus during an app launch (Rosetta install,
+-- Gatekeeper quarantine, password prompt): a launch's grant lets them
+-- take focus too, without spending the grant meant for the app itself.
+M.LAUNCH_PROMPTS = {
+    ["com.apple.CoreServicesUIAgent"] = true,
+    ["com.apple.SecurityAgent"] = true,
+}
 -- How long after tide first sees a window a new title still decides it
 -- again: a browser's popup can open before its page has named it.
 M.SETTLE = 3
@@ -3698,11 +3705,16 @@ function M:may_focus(id, w)
         return true, string.format("a click or a key with Command or Return %.1f s before", now - self.last_switch)
     end
     local g = self.granted
+    local launch_prompt = M.LAUNCH_PROMPTS[w.app] == true
     if g and now - g.at <= M.GRANT and self.last_input <= g.at
-        and (g.app == nil or g.app == w.app)
-        and not (g.first_only and self:open_before(w.app, g.at)) then
-        -- Used once.
-        self.granted = nil
+        and (g.app == nil or g.app == w.app or launch_prompt)
+        and not (g.first_only and not launch_prompt and self:open_before(w.app, g.at)) then
+        -- Used once for the launched app; a system launch prompt
+        -- (Rosetta, Gatekeeper, authentication) keeps the grant alive
+        -- for the app that follows it.
+        if not launch_prompt then
+            self.granted = nil
+        end
         return true, string.format("a launch's grant for %s %.1f s before", tostring(g.app or "any app"), now - g.at)
     end
     return false

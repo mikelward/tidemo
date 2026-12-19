@@ -236,4 +236,31 @@ t.test("fetch_tabs logs stderr diagnostics even when osascript exits 0 with part
     t.eq(logged, { "tabs from Safari: skipped window 2 (error -1728)" })
 end)
 
+t.test("running a bundled app row passes its path alongside its bundle ID", function()
+    local seen
+    _G.hs = {
+        settings = { set = function() end },
+        application = {
+            infoForBundlePath = function(path)
+                return path == "/Applications/Example.app" and { CFBundleIdentifier = "com.example.app" } or nil
+            end,
+        },
+    }
+    package.loaded["tide.launcher_hs"] = nil
+    local launcher_hs = require("tide.launcher_hs")
+    launcher_hs.run_row({
+        wm = {
+            start_workspace_named = function() return nil end,
+            actions = {
+                app = function(_, spec, fresh)
+                    seen = { spec = spec, fresh = fresh }
+                end,
+            },
+        },
+    }, {}, { kind = "app", key = "app:/Applications/Example.app", path = "/Applications/Example.app", title = "Example" }, false)
+    t.eq(seen.spec.bundle, "com.example.app")
+    t.eq(seen.spec.path, "/Applications/Example.app")
+    t.eq(seen.fresh, false)
+end)
+
 t.done("launcher_hs")

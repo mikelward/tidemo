@@ -365,4 +365,32 @@ t.test("the Attention tab goes to the window that tried, and going there clears 
     t.eq(marked(wm, 2), false)
 end)
 
+t.test("system launch prompts may take focus during a launch grant without spending it", function()
+    local a, wm = setup()
+    wm:grant("com.example.app")
+    a.clock = a.clock + 0.3
+    a.add(3, { app = "com.apple.CoreServicesUIAgent", pid = 3, subrole = "AXDialog" })
+    wm:sync()
+    steal(a, wm, 3)
+    t.eq(a.focused(), 3, "Rosetta or Gatekeeper prompt keeps focus")
+    t.eq(marked(wm, 3), false)
+
+    -- The launched app itself can still take focus under the same grant.
+    a.clock = a.clock + 0.5
+    a.add(4, { app = "com.example.app", pid = 4 })
+    wm:sync()
+    steal(a, wm, 4)
+    t.eq(a.focused(), 4, "launched app still has its grant")
+    t.eq(marked(wm, 4), false)
+end)
+
+t.test("system launch prompts can't steal focus without an active launch grant", function()
+    local a, wm = setup()
+    a.add(3, { app = "com.apple.CoreServicesUIAgent", pid = 3, subrole = "AXDialog" })
+    wm:sync()
+    steal(a, wm, 3)
+    t.eq(a.focused(), 1, "refused with no grant")
+    t.eq(marked(wm, 3), true)
+end)
+
 t.done("guard")

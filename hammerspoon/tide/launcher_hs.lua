@@ -351,8 +351,16 @@ function M.run_row(tide, recency, item, fresh)
         -- without asking for a workspace (SPEC.md §6.2).
         local target_ws = tide.wm:start_workspace_named(item.title)
         if bundle then
-            -- A running app opens a new window here, where it can.
-            tide.wm.actions.app(tide.wm, { bundle = bundle, name = item.title, target_ws = target_ws, new_window = true }, fresh)
+            -- A running app opens a new window here, where it can. Pass
+            -- `path` too so an interactive NSWorkspace retry opens this exact
+            -- bundle if open(1) fails (e.g. an Intel app needing Rosetta).
+            tide.wm.actions.app(tide.wm, {
+                bundle = bundle,
+                path = item.path,
+                name = item.title,
+                target_ws = target_ws,
+                new_window = true,
+            }, fresh)
         else
             tide.wm:before_launch({ fresh = fresh, target_ws = target_ws, default = item.title }, function(env)
                 -- No bundle ID to say which app's window is the launch's.

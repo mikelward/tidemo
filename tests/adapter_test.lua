@@ -443,4 +443,280 @@ t.test("a right click or release doesn't drop or overwrite an active Super+left 
     t.eq(drops, 1)
 end)
 
+-- Stand-in hs for app launches (a.launch, a.open_app, a.open_in_background).
+local function launch_stub(opts)
+    opts = opts or {}
+    local s = { tasks = {}, notes = {}, logs = {} }
+    local on_disk = opts.on_disk or {}
+    local paths = opts.paths or {}
+    local fail_start = opts.fail_start or {}
+    _G.hs = {
+        processInfo = { processID = 42 },
+        axuielement = { systemWideElement = function() return { setTimeout = function() end } end },
+        window = {
+            filter = {
+                ignoreAlways = {},
+                new = function()
+                    return {
+                        setDefaultFilter = function() end,
+                        getWindows = function() return {} end,
+                    }
+                end,
+            },
+        },
+        logger = {
+            new = function()
+                return {
+                    i = function(msg)
+                        s.logs[#s.logs + 1] = msg
+                    end,
+                }
+            end,
+        },
+        timer = { secondsSinceEpoch = function() return 100 end },
+        image = { imageFromPath = function() return nil end },
+        notify = {
+            new = function(_, attrs)
+                return {
+                    send = function()
+                        s.notes[#s.notes + 1] = attrs.informativeText
+                    end,
+                }
+            end,
+        },
+        fs = {
+            attributes = function(path)
+                return on_disk[path] and { mode = "directory" } or nil
+            end,
+        },
+        application = {
+            get = function() return nil end,
+            pathForBundleID = function(bundle)
+                return paths[bundle]
+            end,
+        },
+        task = {
+            new = function(path, done, args)
+                local task = { path = path, args = args, done = done }
+                function task:start()
+                    if opts.start_fails or fail_start[path] then
+                        return false
+                    end
+                    s.tasks[#s.tasks + 1] = task
+                    return task
+                end
+                return task
+            end,
+        },
+    }
+    package.loaded["tide.hs_adapter"] = nil
+    local mod = require("tide.hs_adapter")
+    return s, mod.new(), mod
+end
+
+local function has_log(logs, needle)
+    for _, line in ipairs(logs) do
+        if line:find(needle, 1, true) then
+            return true
+        end
+    end
+    return false
+end
+
+t.test("a normal app launch through open(1) doesn't run the interactive fallback or notify", function()
+    local s, a = launch_stub({ on_disk = { ["/Applications/Example.app"] = true } })
+    a.launch({ bundle = "com.example.app", path = "/Applications/Example.app" }, false, { TIDE_WORKSPACE = "work" })
+    t.eq(#s.tasks, 1)
+    t.eq(s.tasks[1].path, "/usr/bin/open")
+    t.eq(s.tasks[1].args, { "-b", "com.example.app", "--env", "TIDE_WORKSPACE=work" })
+    s.tasks[1].done(0, "", "")
+    t.eq(#s.tasks, 1)
+    t.eq(s.notes, {})
+    t.eq(has_log(s.logs, "com.example.app"), false)
+end)
+
+t.test("when open(1) fails on an installed app, tide logs it and retries interactively through NSWorkspace", function()
+    local s, a = launch_stub({
+        on_disk = { ["/Applications/Intel.app"] = true },
+        paths = { ["com.example.intel"] = "/Applications/Intel.app" },
+    })
+    a.launch({ bundle = "com.example.intel" }, false, { TIDE_WORKSPACE = "games" })
+    t.eq(#s.tasks, 1)
+    s.tasks[1].done(1, "", "The application cannot be opened, error=Error Domain=NSOSStatusErrorDomain Code=-10661\n")
+    t.eq(has_log(s.logs, "-10661"), true, "open(1) failure is logged")
+    t.eq(#s.tasks, 2, "falls back to async osascript NSWorkspace launch")
+    t.eq(s.tasks[2].path, "/usr/bin/osascript")
+    s.tasks[2].done(0, "ok\n", "")
+    t.eq(has_log(s.logs, "opened com.example.intel interactively through NSWorkspace"), true)
+    t.eq(s.notes, {}, "successful interactive launch sends no failure notice")
+end)
+
+t.test("an interactive launch that fails asynchronously logs the NSWorkspace error and notifies", function()
+    local s, a = launch_stub({ on_disk = { ["/Applications/Broken.app"] = true } })
+    a.launch({ bundle = "com.example.broken", path = "/Applications/Broken.app" }, false, {})
+    s.tasks[1].done(1, "", "error -10661\n")
+    t.eq(#s.tasks, 2)
+    s.tasks[2].done(0, "error:The application is damaged\n", "")
+    t.eq(has_log(s.logs, "The application is damaged"), true, "async NSWorkspace error logged")
+    t.eq(s.notes, { "Couldn't open com.example.broken: The application is damaged" })
+end)
+
+t.test("a canceled interactive launch is logged without sending an error notice", function()
+    local s, a = launch_stub({ on_disk = { ["/Applications/Intel.app"] = true } })
+    a.launch({ bundle = "com.example.intel", path = "/Applications/Intel.app" }, false, {})
+    s.tasks[1].done(1, "", "error -10661\n")
+    t.eq(#s.tasks, 2)
+    s.tasks[2].done(0, "canceled\n", "")
+    t.eq(has_log(s.logs, "was canceled"), true)
+    t.eq(s.notes, {})
+end)
+
+t.test("an app key or launcher path that isn't on disk doesn't run the interactive fallback and notifies", function()
+    local s, a = launch_stub({ paths = { ["com.example.missing"] = "/Applications/Gone.app" } })
+    a.launch({ bundle = "com.example.missing" }, false, {})
+    s.tasks[1].done(1, "", "Unable to find application with identifier com.example.missing\n")
+    t.eq(has_log(s.logs, "com.example.missing"), true, "failure is logged")
+    t.eq(#s.tasks, 1, "missing app doesn't invoke osascript")
+    t.eq(s.notes, { "Couldn't open com.example.missing: Unable to find application with identifier com.example.missing" })
+end)
+
+t.test("if osascript exits non-zero during interactive fallback, tide logs both errors and notifies", function()
+    local s, a = launch_stub({ on_disk = { ["/Applications/Intel.app"] = true } })
+    a.launch({ bundle = "com.example.intel", path = "/Applications/Intel.app" }, false, {})
+    s.tasks[1].done(1, "", "error -10661\n")
+    t.eq(#s.tasks, 2)
+    s.tasks[2].done(1, "", "AppKit unavailable\n")
+    t.eq(has_log(s.logs, "-10661"), true, "open(1) error logged")
+    t.eq(has_log(s.logs, "AppKit unavailable"), true, "osascript error logged")
+    t.eq(s.notes, { "Couldn't open com.example.intel: error -10661" })
+end)
+
+t.test("open_app logs open(1) failures and falls back to NSWorkspace only when the app is on disk", function()
+    local s, a = launch_stub({ on_disk = { ["/Applications/NoBundle.app"] = true } })
+    a.open_app("/Applications/NoBundle.app", { TIDE_WORKSPACE = "ga" })
+    t.eq(#s.tasks, 1)
+    s.tasks[1].done(1, "", "error -10661\n")
+    t.eq(has_log(s.logs, "-10661"), true)
+    t.eq(#s.tasks, 2)
+    t.eq(s.tasks[2].path, "/usr/bin/osascript")
+    s.tasks[2].done(0, "ok\n", "")
+    t.eq(s.notes, {})
+
+    local s2, a2 = launch_stub({})
+    a2.open_app("/Applications/Missing.app", {})
+    s2.tasks[1].done(1, "", "The file does not exist.\n")
+    t.eq(has_log(s2.logs, "/Applications/Missing.app"), true)
+    t.eq(#s2.tasks, 1)
+    t.eq(s2.notes, { "Couldn't open /Applications/Missing.app: The file does not exist." })
+end)
+
+t.test("open_in_background logs failures without running interactive prompts", function()
+    local s, a = launch_stub({ on_disk = { ["/Applications/Home.app"] = true } })
+    a.open_in_background("Home")
+    s.tasks[1].done(1, "", "Unable to find application named 'Home'\n")
+    t.eq(has_log(s.logs, "Unable to find application named 'Home'"), true)
+    t.eq(#s.tasks, 1)
+    t.eq(s.notes, { "Couldn't open Home on home: Unable to find application named 'Home'" })
+end)
+
+t.test("open_app_script configures NSWorkspace and reports ok, error, canceled, and timeout outcomes", function()
+    local run_js = require("jsrun")("open_app_script")
+    if not run_js then
+        return
+    end
+    local _, _, mod = launch_stub({})
+    local function run_case(script, outcome_js)
+        local harness = [[
+const calls = {};
+globalThis.ObjC = { import: (name) => { calls.imported = name; } };
+globalThis.$ = function $(v) { return v === undefined ? null : v; };
+$.NSURL = { fileURLWithPath: (p) => ({ path: p }) };
+$.NSDate = { dateWithTimeIntervalSinceNow: () => ({}) };
+$.NSRunLoop = { currentRunLoop: { runUntilDate: () => { calls.pumped = (calls.pumped || 0) + 1; } } };
+$.NSMutableDictionary = {
+  get dictionary() {
+    const d = {};
+    return {
+      entries: d,
+      setObjectForKey(val, key) { d[key] = val; },
+    };
+  },
+};
+$.NSWorkspaceOpenConfiguration = {
+  get configuration() { return {}; },
+};
+$.NSWorkspace = {
+  sharedWorkspace: {
+    openApplicationAtURLConfigurationCompletionHandler(url, cfg, cb) {
+      calls.url = url.path;
+      calls.prompts = cfg.promptsUserIfNeeded;
+      calls.env = cfg.environment ? cfg.environment.entries : null;
+      ]] .. outcome_js .. [[
+    },
+  },
+};
+const ret = (0, eval)(]] .. require("tide.names").js_string(script) .. [[);
+JSON.stringify({ ret, calls });
+]]
+        local ok, out = run_js(harness)
+        t.eq(ok, true, out)
+        return require("json").decode(out)
+    end
+
+    local ok_script = mod.open_app_script('/Applications/My "Intel" App.app', { TIDE_WORKSPACE = "ga", EXTRA = "a\\b" })
+    local got = run_case(ok_script, "cb({ isNil: () => false }, { isNil: () => true });")
+    t.eq(got.ret, "ok")
+    t.eq(got.calls.imported, "AppKit")
+    t.eq(got.calls.url, '/Applications/My "Intel" App.app')
+    t.eq(got.calls.prompts, true)
+    t.eq(got.calls.env, { TIDE_WORKSPACE = "ga", EXTRA = "a\\b" })
+
+    local err_got = run_case(mod.open_app_script("/Applications/Broken.app", {}), [[
+      cb({ isNil: () => true }, {
+        isNil: () => false,
+        domain: { isNil: () => false, js: "NSOSStatusErrorDomain" },
+        code: -10661,
+        localizedDescription: { isNil: () => false, js: "Incompatible executable" },
+      });
+    ]])
+    t.eq(err_got.ret, "error:Incompatible executable")
+
+    local cancel_got = run_case(mod.open_app_script("/Applications/Intel.app", {}), [[
+      cb({ isNil: () => true }, {
+        isNil: () => false,
+        domain: { isNil: () => false, js: "NSCocoaErrorDomain" },
+        code: 3072,
+        localizedDescription: { isNil: () => false, js: "User canceled" },
+      });
+    ]])
+    t.eq(cancel_got.ret, "canceled")
+
+    local timeout_got = run_case(mod.open_app_script("/Applications/Slow.app", {}, 0), "")
+    t.eq(timeout_got.ret, "timeout")
+
+    -- With no env entries, cfg.environment is left alone.
+    local empty = mod.open_app_script("/Applications/Example.app", {})
+    t.eq(empty:find("environment", 1, true), nil)
+end)
+
+t.test("when open(1) fails to start, tide logs and retries interactively if the app is on disk", function()
+    local s, a = launch_stub({
+        fail_start = { ["/usr/bin/open"] = true },
+        on_disk = { ["/Applications/Example.app"] = true },
+    })
+    a.launch({ bundle = "com.example.app", path = "/Applications/Example.app" }, false, { TIDE_WORKSPACE = "work" })
+    t.eq(has_log(s.logs, "couldn't run open for com.example.app"), true)
+    t.eq(#s.tasks, 1)
+    t.eq(s.tasks[1].path, "/usr/bin/osascript")
+    s.tasks[1].done(0, "ok\n", "")
+    t.eq(s.notes, {})
+
+    local s2, a2 = launch_stub({ start_fails = true, on_disk = { ["/Applications/Example.app"] = true } })
+    a2.launch({ bundle = "com.example.app", path = "/Applications/Example.app" }, false, {})
+    t.eq(has_log(s2.logs, "couldn't run open for com.example.app"), true)
+    t.eq(has_log(s2.logs, "couldn't run osascript"), true)
+    t.eq(s2.tasks, {})
+    t.eq(s2.notes, { "Couldn't open com.example.app" })
+end)
+
 t.done("adapter")
