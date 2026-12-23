@@ -3068,6 +3068,32 @@ function M:window_at(x, y)
     end
 end
 
+local function copy_list(t)
+    if not t then
+        return nil
+    end
+    local out = {}
+    for i = 1, #t do
+        out[i] = t[i]
+    end
+    return out
+end
+
+local function same_list(a, b)
+    if a == b then
+        return true
+    end
+    if not a or not b or #a ~= #b then
+        return false
+    end
+    for i = 1, #a do
+        if a[i] ~= b[i] then
+            return false
+        end
+    end
+    return true
+end
+
 -- The split a resize of tile `id` from `from` (its placed frame unless
 -- given) to `box` sets, on its part: true when it changed it. A lone
 -- tile's sets its width.
@@ -3087,16 +3113,30 @@ function M:resize_split(id, box, from)
         ws.single_width = width
         return true
     end
-    local f = s and i and mouse.mfact_for(ws.mode, ws.opts[ws.mode] or {}, i, #ids, s.area, old, box)
+    local opts = ws.opts[ws.mode]
+    if s and i and opts then
+        local col_w, mf = mouse.cols_for(ws.mode, opts, i, #ids, s.area, old, box)
+        if col_w then
+            if same_list(opts.col_w, col_w) then
+                return false
+            end
+            opts.col_w = col_w
+            if mf then
+                opts.mfact = mf
+            end
+            return true
+        end
+    end
+    local f = s and i and mouse.mfact_for(ws.mode, opts or {}, i, #ids, s.area, old, box)
     if not f then
         return false
     end
     f = layout.geometry.clamp(f, 0.1, 0.9)
-    local opts = ws.opts[ws.mode]
-    if opts.mfact == f then
+    if opts.mfact == f and not opts.col_w then
         return false
     end
     opts.mfact = f
+    opts.col_w = nil
     return true
 end
 
@@ -3254,7 +3294,9 @@ function M:moved(id)
             end
             live = {
                 id = id, start = start, part = part, mode = part.mode, edge = edge,
-                mfact = (part.opts[part.mode] or {}).mfact, single_width = part.single_width,
+                mfact = (part.opts[part.mode] or {}).mfact,
+                col_w = copy_list((part.opts[part.mode] or {}).col_w),
+                single_width = part.single_width,
             }
             self.live_resize = live
         end
@@ -3271,8 +3313,8 @@ function M:moved(id)
     end
     if live then
         local part, opts = live.part, live.part.opts[live.mode]
-        local mfact, width = opts.mfact, part.single_width
-        opts.mfact, part.single_width = live.mfact, live.single_width
+        local mfact, col_w, width = opts.mfact, copy_list(opts.col_w), part.single_width
+        opts.mfact, opts.col_w, part.single_width = live.mfact, copy_list(live.col_w), live.single_width
         if here then
             -- Only the edge you hold moves the split: the other is the start's.
             local box, st0 = st.frame, live.start
@@ -3293,7 +3335,7 @@ function M:moved(id)
             self:retile()
             return
         end
-        if opts.mfact ~= mfact or part.single_width ~= width then
+        if opts.mfact ~= mfact or not same_list(opts.col_w, col_w) or part.single_width ~= width then
             -- The edges you moved are the ones that differ from where tide
             -- last put the tile, which mid-drag may not be where it started.
             self:retile(self:fights_drag(id, self.placed[id], st.frame) and id or nil)

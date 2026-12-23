@@ -142,6 +142,7 @@ function M.mfact(ws, delta)
     local o = ws.opts[ws.mode]
     if o and o.mfact then
         o.mfact = geometry.clamp(o.mfact + delta, geometry.mfact_min, geometry.mfact_max)
+        o.col_w = nil
     end
 end
 
@@ -150,6 +151,7 @@ function M.nmaster(ws, delta)
     if o and o.nmaster then
         local floor = ws.mode == "tile" and 0 or 1
         o.nmaster = math.max(floor, o.nmaster + delta)
+        o.col_w = nil
     end
 end
 

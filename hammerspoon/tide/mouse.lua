@@ -3,6 +3,8 @@
 -- tide moves the real window only when the button comes up, since moving
 -- another app's window on every mouse event lags.
 
+local geometry = require("tide.geometry")
+
 local M = {}
 
 -- The smallest a resize can make a window.
@@ -126,6 +128,61 @@ function M.mfact_for(mode, opts, i, n, area, old, new)
         end
     end
     return nil
+end
+
+-- New column weights (and optional updated mfact) when dragging a tile's
+-- interior edge in twocol (2+ columns) or threecol (2+ stack windows),
+-- moving only the dragged boundary. Returns nil for other modes or when no
+-- interior column edge moved.
+function M.cols_for(mode, opts, i, n, area, old, new)
+    if area.w <= 0 or n < 2 then
+        return nil
+    end
+    local left_moved = new.x ~= old.x
+    local right_moved = new.x + new.w ~= old.x + old.w
+    if not left_moved and not right_moved then
+        return nil
+    end
+    local col, edge_x, ncols
+    if mode == "threecol" then
+        local m = geometry.clamp(opts.nmaster or 1, 1, n)
+        if n - m < 2 then
+            return nil
+        end
+        ncols = 3
+        if i <= m then
+            if left_moved then
+                col, edge_x = 1, new.x
+            elseif right_moved then
+                col, edge_x = 2, new.x + new.w
+            end
+        elseif (i - m) % 2 == 1 then
+            if left_moved then
+                col, edge_x = 2, new.x
+            end
+        elseif right_moved then
+            col, edge_x = 1, new.x + new.w
+        end
+    elseif mode == "twocol" then
+        local m = geometry.clamp(opts.nmaster or 2, 1, n)
+        ncols = m == n and m or m + 1
+        if ncols < 2 then
+            return nil
+        end
+        if i <= m then
+            if i > 1 and left_moved then
+                col, edge_x = i - 1, new.x
+            elseif i < ncols and right_moved then
+                col, edge_x = i, new.x + new.w
+            end
+        elseif left_moved then
+            col, edge_x = m, new.x
+        end
+    end
+    if not col then
+        return nil
+    end
+    return geometry.drag_cols(mode, n, opts, { kind = "col", col = col, ncols = ncols }, area, edge_x)
 end
 
 return M
