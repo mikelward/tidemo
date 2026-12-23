@@ -528,6 +528,44 @@ t.test("a resize drag sets the split as it goes, the other tiles following, and 
     t.eq(frame(a, 1), { x = 0, y = 25, w = 960, h = 1055 })
 end)
 
+t.test("in twocol, dragging either side of a column moves only that edge and mfact resets it", function()
+    local a, wm = setup(3)
+    wm:act("layout", "twocol")
+    -- Default twocol mfact 0.72 on 1920 -> cols at 0..691, 691..1382, 1382..1920
+    local f1, f2, f3 = frame(a, 1), frame(a, 2), frame(a, 3)
+    -- Drag second master's left edge right by 100 px: stack stays put
+    a.wins[2].frame = { x = f2.x + 100, y = f2.y, w = f2.w - 100, h = f2.h }
+    wm:moved(2)
+    t.eq(frame(a, 1).w, f1.w + 100, "first master grows")
+    t.eq(frame(a, 2).x, f2.x + 100, "second master left edge moves")
+    t.eq(frame(a, 3), f3, "stack stays put")
+    -- Drag second master's right edge right by 96 px: first master stays put
+    local f1_mid, f2_mid = frame(a, 1), frame(a, 2)
+    a.wins[2].frame = { x = f2_mid.x, y = f2_mid.y, w = f2_mid.w + 96, h = f2_mid.h }
+    wm:moved(2)
+    t.eq(frame(a, 1), f1_mid, "first master stays put")
+    t.eq(frame(a, 3).x, f3.x + 96, "stack shifts right")
+    -- Keyboard mfact clears custom column weights and restores equal masters
+    wm:act("mfact", 1)
+    t.eq(wm:part("in", "A").opts.twocol.col_w, nil, "mfact clears col_w")
+    t.eq(math.abs(frame(a, 1).w - frame(a, 2).w) <= 1, true, "masters equal again")
+end)
+
+t.test("in threecol, dragging either side of the master moves only that edge", function()
+    local a, wm = setup(3)
+    wm:act("layout", "threecol")
+    -- Default threecol mfact 0.5 on 1920 -> left 0..480 (win 3), master 480..1440 (win 1), right 1440..1920 (win 2)
+    local f_master, f_right, f_left = frame(a, 1), frame(a, 2), frame(a, 3)
+    a.wins[1].frame = { x = f_master.x - 96, y = f_master.y, w = f_master.w + 96, h = f_master.h }
+    wm:moved(1)
+    t.eq(frame(a, 3).w, f_left.w - 96, "left stack shrinks")
+    t.eq(frame(a, 2), f_right, "right stack stays put")
+    -- Keyboard mfact clears col_w and re-centers the master
+    wm:act("mfact", 1)
+    t.eq(wm:part("in", "A").opts.threecol.col_w, nil, "mfact clears col_w")
+    t.eq(math.abs(frame(a, 3).w - frame(a, 2).w) <= 1, true, "side stacks symmetric again")
+end)
+
 t.test("a lone window narrows on both sides as its edge is dragged, staying centered", function()
     local a, wm = setup(1)
     a.buttons = true

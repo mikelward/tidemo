@@ -695,19 +695,25 @@ handling (tide for Chrome §5.3):
 - **Dragging a window's own edge or title bar works as on any Mac.** tide
   sees the result through Accessibility's `kAXMovedNotification` and
   `kAXResizedNotification`, and treats it as a request:
-  - **Resizing a tile** sets the workspace's split (`mfact`), and its
+  - **Resizing a tile** moves the dragged interior vertical edge, and its
     neighbors follow as you drag, not only when you let go: tide looks
     every 0.1 s while the button is held, and on each resize notification.
+    In `tile` and `threecol` with one stack window this sets `mfact`; in
+    `twocol` (including between masters) and `threecol` (with stacks
+    either side) each interior boundary moves independently, adjusting
+    only the two adjacent columns while keyboard `mfact`/`nmaster` resets
+    to equal `twocol` masters and symmetric `threecol` stacks.
   - **Resizing a lone tile** sets that workspace's lone-window width in place
     of the single-window rule. It stays centered, so the other edge follows
     as you drag, and the width comes back whenever the workspace is down to
-    one window. With several windows and no stack, a drag changes nothing.
+    one window. With several windows and no stack in `tile` or `threecol`,
+    a drag changes nothing.
   - **Mid-drag, the dragged tile is placed too** when the layout keeps the
-    edge you hold under the pointer: a centered tile, such as a lone window
-    or threecol's middle master, narrows on both sides. When the layout
-    wouldn't (a split at its 0.1 or 0.9 limit), the dragged tile is left as
-    the pointer has it until the drop *(unverified on a Mac that an app's
-    own resize takes a move mid-drag without jitter)*.
+    edge you hold under the pointer (such as a centered lone window, which
+    narrows on both sides). When the layout wouldn't (a split at its limit),
+    the dragged tile is left as the pointer has it until the drop
+    *(unverified on a Mac that an app's own resize takes a move mid-drag
+    without jitter)*.
   - **A move** still waits for the drop, which may swap it.
   - **Dropping a moved tile** puts it in the tile nearest its center,
     swapping with that tile's window. If the center is on another display,
