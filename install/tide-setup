@@ -14,10 +14,11 @@
 # - writes ~/.hammerspoon/init.lua to start tide, where there's none; an
 #   init.lua of your own is left alone, with the two lines to add;
 # - frees the keys tide takes from macOS (SPEC.md §7.3): Spotlight goes to
-#   Control+Space (physical Alt+Space, freeing Ctrl+Space) under --super win
-#   with the previous-input-source key (60) turned off, or back to Cmd+Space
-#   otherwise; Finder search goes back to Cmd+Option+Space, and Switch to
-#   Desktop 1-9, move left or right a Space, Mission Control and App Exposé
+#   Control+Option+Shift+Space (reached via physical Alt+Space through tide's
+#   Karabiner rule, keeping Control+Space free for terminals and apps) under
+#   --super win with the previous-input-source key (60) turned off, or back to
+#   Cmd+Space otherwise; Finder search goes back to Cmd+Option+Space, and Switch
+#   to Desktop 1-9, move left or right a Space, Mission Control and App Exposé
 #   are turned off, each at its stock keys;
 # - keeps the menu bar shown, for tide's bar to cover (SPEC.md §8);
 # - gives tide its Super key (SPEC.md §7.1): installs Karabiner-Elements and
@@ -692,13 +693,15 @@ free_tide_keys() {
 
     if test "$SUPER" = win; then
         # Under the PC keyboard rotation, Cmd+Space is physical Ctrl+Space and
-        # Option+Space is tide's launcher (Win+Space), while physical Alt+Space
-        # (and an Apple keyboard's Command+Space) arrives as Control+Space
-        # (262144 is Control). Turn off "Select the previous input source" (60)
-        # at its stock Control+Space so Spotlight (64) can take it instead of
-        # stealing Ctrl+Space.
+        # Option+Space is tide's launcher (Win+Space). Turn off "Select the
+        # previous input source" (60) at its stock Control+Space (262144) and
+        # put Spotlight (64) on Control+Option+Shift+Space (917504: 262144 +
+        # 524288 + 131072), which tide's Karabiner rule sends on physical
+        # Alt+Space (and an Apple keyboard's Command+Space). Keeping Spotlight
+        # off Control+Space lets terminals map physical Ctrl+Space to
+        # Control+Space (^@, tmux's prefix) without Spotlight intercepting it.
         write_symbolic_hotkey 60 false 32 49 262144
-        write_symbolic_hotkey 64 true 32 49 262144
+        write_symbolic_hotkey 64 true 32 49 917504
     else
         # Spotlight on Cmd+Space (1048576 is Command): Option+Space is tide's
         # Super without the Karabiner rule.
