@@ -1368,19 +1368,24 @@ local function check_bar_click_hover(after)
                 local off_y = f.y + f.h + 50
                 hs.mouse.absolutePosition({ x = sx, y = off_y })
                 tide.bar.tell_pointer(sx, off_y)
-                v.view:evaluateJavaScript(string.format([[
+                -- Measured again: the bar redraws around the click, and the
+                -- clocks move when an item beside them comes or goes.
+                v.view:evaluateJavaScript([[
 (() => {
   const clocks = document.getElementById("clocks");
+  const r = clocks.getBoundingClientRect();
   const bg = () => getComputedStyle(clocks, "::after").backgroundColor;
   const afterClick = bg();
   const hadClass = clocks.classList.contains("hover");
-  tide.pointer(%d, %d);
+  tide.pointer((r.left + r.right) / 2, (r.top + r.bottom) / 2);
   const onHover = bg();
+  const lit = [...document.querySelectorAll(".hover")].map((e) => e.id || e.className).join(" ");
   tide.pointer(null);
   const onLeave = bg();
-  return JSON.stringify({ afterClick, hadClass, onHover, onLeave });
+  const box = [r.left, r.top, r.right, r.bottom].map(Math.round).join(",");
+  return JSON.stringify({ afterClick, hadClass, onHover, onLeave, lit, box });
 })()
-]], pt.x, pt.y), function(res, jerr)
+]], function(res, jerr)
                     local got = type(res) == "string" and not dashboard.js_failed(jerr) and hs.json.decode(res) or nil
                     if not got then
                         fail("bar click hover: couldn't read #clocks::after: %s", hs.inspect(jerr))
@@ -1388,7 +1393,8 @@ local function check_bar_click_hover(after)
                         fail("bar click hover: #clocks stayed highlighted after click (class=%s bg=%s)",
                             tostring(got.hadClass), tostring(got.afterClick))
                     elseif got.onHover == "rgba(0, 0, 0, 0)" then
-                        fail("bar click hover: #clocks didn't highlight on tide.pointer (bg=%s)", tostring(got.onHover))
+                        fail("bar click hover: #clocks didn't highlight on tide.pointer (bg=%s, lit=%s, box=%s, clicked %d,%d)",
+                            tostring(got.onHover), tostring(got.lit), tostring(got.box), pt.x, pt.y)
                     elseif got.onLeave ~= "rgba(0, 0, 0, 0)" then
                         fail("bar click hover: #clocks didn't clear on tide.pointer(null) (bg=%s)", tostring(got.onLeave))
                     else
