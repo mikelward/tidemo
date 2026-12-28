@@ -653,6 +653,18 @@ M.RULE_FEATURES = {
         end,
     },
     {
+        what = "Alt+Space (Spotlight)",
+        -- Physical Alt+Space, sent as Ctrl+Option+Shift+Space so Spotlight
+        -- doesn't occupy Control+Space (needed by terminals for tmux/Ctrl+Space).
+        -- The Win rule's alone: in the left Option rule, Alt is Super.
+        only = "left_command",
+        has = function(m)
+            local f, t = m.from or {}, (m.to or {})[1] or {}
+            return f.key_code == "spacebar" and same_set((f.modifiers or {}).mandatory, { "left_option" })
+                and t.key_code == "spacebar" and same_set(t.modifiers, { "left_option", "left_command", "shift" })
+        end,
+    },
+    {
         what = "the lone Super tap (the launcher)",
         -- The tap, sent as Super+F20.
         has = function(m, key)

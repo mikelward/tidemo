@@ -452,10 +452,10 @@ t.test("Alt+Tab swaps with the master only with Karabiner, which makes it from p
 end)
 
 -- An installed tide rule, as karabiner.json holds it: the Win key's
--- manipulator, with what its lone tap sends, Alt+Tab's if `alt_tab`, the
--- letters a and z, unless `no_z`, and Backspace sent as F19, unless
--- `old_backspace` keeps it Backspace.
-local function rule(tap, alt_tab, no_z, old_backspace)
+-- manipulator, with what its lone tap sends, Alt+Tab's if `alt_tab`,
+-- Alt+Space's unless `no_alt_space`, the letters a and z, unless `no_z`, and
+-- Backspace sent as F19, unless `old_backspace` keeps it Backspace.
+local function rule(tap, alt_tab, no_z, old_backspace, no_alt_space)
     local m = {
         { from = { key_code = "left_command", modifiers = { optional = { "any" } } }, to = { { key_code = "left_command" } },
             to_if_alone = { { key_code = tap, modifiers = { "left_option", "left_command", "left_control" } } } },
@@ -469,6 +469,10 @@ local function rule(tap, alt_tab, no_z, old_backspace)
     if alt_tab then
         m[#m + 1] = { from = { key_code = "tab", modifiers = { mandatory = { "left_option" } } },
             to = { { key_code = "tab", modifiers = { "shift", "left_command", "left_option" } } } }
+    end
+    if not no_alt_space then
+        m[#m + 1] = { from = { key_code = "spacebar", modifiers = { mandatory = { "left_option" } } },
+            to = { { key_code = "spacebar", modifiers = { "shift", "left_command", "left_option" } } } }
     end
     m[#m + 1] = { from = { key_code = "delete_or_backspace", modifiers = { mandatory = { "left_command" }, optional = { "shift" } } },
         to = { { key_code = old_backspace and "delete_or_backspace" or "f19", modifiers = { "left_option", "left_command", "left_control" } } } }
@@ -514,10 +518,19 @@ t.test("Alt+Tab's manipulator must send what tide binds", function()
     t.eq(keys.rule_gaps(read, HOME, decode), { "Alt+Tab (swap with the master)" })
 end)
 
+t.test("a Win rule without Alt+Space, or sending the wrong chord, flags Spotlight", function()
+    local read = env({ [CONFIG] = profiles(profile(true, rule("f20", true, false, false, true))) }, {})
+    t.eq(keys.rule_gaps(read, HOME, decode), { "Alt+Space (Spotlight)" })
+    local r = rule("f20", true)
+    r.manipulators[5].to[1].modifiers = { "left_option" } -- Control+Space instead of Control+Option+Shift+Space
+    read = env({ [CONFIG] = profiles(profile(true, r)) }, {})
+    t.eq(keys.rule_gaps(read, HOME, decode), { "Alt+Space (Spotlight)" })
+end)
+
 -- tide's left Option rule, for a Mac without the rotation: Super is left
--- Option, and Alt+Tab isn't its to miss.
+-- Option, and Alt+Tab / Alt+Space aren't its to miss.
 local function option_rule()
-    local r = rule("f20", false)
+    local r = rule("f20", false, false, false, true)
     for _, m in ipairs(r.manipulators) do
         if m.from.key_code == "left_command" then
             m.from.key_code = "left_option"
@@ -532,7 +545,7 @@ local function option_rule()
     return r
 end
 
-t.test("tide's left Option rule is up to date without Alt+Tab", function()
+t.test("tide's left Option rule is up to date without Alt+Tab or Alt+Space", function()
     local read = env({ [CONFIG] = profiles(profile(true, option_rule())) }, {})
     t.eq(keys.rule_gaps(read, HOME, decode), {})
 end)

@@ -131,6 +131,20 @@ t.test("the Win rule's Alt+Tab sends Control+Option+Shift+Tab", function()
     t.eq(mods, { "left_command", "left_option", "shift" })
 end)
 
+-- Physical Alt+Space, Spotlight, through the rotation:
+-- left_option + left_command + shift, Control+Option+Shift+Space, so
+-- Control+Space stays free for terminals (tmux) and apps.
+t.test("the Win rule's Alt+Space sends Control+Option+Shift+Space", function()
+    local m = by_from(win)["spacebar left_option"]
+    t.eq(m.to[1].key_code, "spacebar")
+    local mods = {}
+    for _, x in ipairs(m.to[1].modifiers) do
+        mods[#mods + 1] = x
+    end
+    table.sort(mods)
+    t.eq(mods, { "left_command", "left_option", "shift" })
+end)
+
 t.test("Super+click, right-click and middle-click carry Super, in both rules", function()
     for _, case in ipairs({ { win, "left_command" }, { opt, "left_option" } }) do
         for _, b in ipairs({ "button1", "button2", "button3" }) do
