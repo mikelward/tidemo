@@ -1335,6 +1335,78 @@ local function check_click_away(after)
     end)
 end
 
+-- Clicking the bar's clocks latches WebKit's :hover in the non-key bar
+-- window until another click lands there. Verify that once the dashboard
+-- closes and the pointer leaves the bar, the clocks aren't left highlighted,
+-- and still highlight when tide.pointer puts the pointer back over them.
+local function check_bar_click_hover(after)
+    local _, v = next(tide.bar and tide.bar.views or {})
+    if not (v and v.ready) then
+        after()
+        return
+    end
+    v.view:evaluateJavaScript([[
+(() => {
+  const r = document.getElementById("clocks").getBoundingClientRect();
+  return JSON.stringify({ x: Math.round((r.left + r.right) / 2), y: Math.round((r.top + r.bottom) / 2) });
+})()
+]], function(result, err)
+        local pt = type(result) == "string" and not dashboard.js_failed(err) and hs.json.decode(result) or nil
+        if not pt then
+            fail("bar click hover: couldn't locate #clocks: %s", hs.inspect(err))
+            after()
+            return
+        end
+        local f = v.view:frame()
+        local sx, sy = f.x + pt.x, f.y + pt.y
+        tide.bar.tell_pointer(sx, sy)
+        hs.eventtap.leftClick({ x = sx, y = sy })
+        local started = hs.timer.secondsSinceEpoch()
+        local function wait_open()
+            if tide.wm.holds and tide.wm.holds.dashboard then
+                tide.dashboard.show()
+                local off_y = f.y + f.h + 50
+                hs.mouse.absolutePosition({ x = sx, y = off_y })
+                tide.bar.tell_pointer(sx, off_y)
+                v.view:evaluateJavaScript(string.format([[
+(() => {
+  const clocks = document.getElementById("clocks");
+  const bg = () => getComputedStyle(clocks, "::after").backgroundColor;
+  const afterClick = bg();
+  const hadClass = clocks.classList.contains("hover");
+  tide.pointer(%d, %d);
+  const onHover = bg();
+  tide.pointer(null);
+  const onLeave = bg();
+  return JSON.stringify({ afterClick, hadClass, onHover, onLeave });
+})()
+]], pt.x, pt.y), function(res, jerr)
+                    local got = type(res) == "string" and not dashboard.js_failed(jerr) and hs.json.decode(res) or nil
+                    if not got then
+                        fail("bar click hover: couldn't read #clocks::after: %s", hs.inspect(jerr))
+                    elseif got.hadClass or got.afterClick ~= "rgba(0, 0, 0, 0)" then
+                        fail("bar click hover: #clocks stayed highlighted after click (class=%s bg=%s)",
+                            tostring(got.hadClass), tostring(got.afterClick))
+                    elseif got.onHover == "rgba(0, 0, 0, 0)" then
+                        fail("bar click hover: #clocks didn't highlight on tide.pointer (bg=%s)", tostring(got.onHover))
+                    elseif got.onLeave ~= "rgba(0, 0, 0, 0)" then
+                        fail("bar click hover: #clocks didn't clear on tide.pointer(null) (bg=%s)", tostring(got.onLeave))
+                    else
+                        say("bar click hover: #clocks clears after click (onHover=%s)", got.onHover)
+                    end
+                    after()
+                end)
+            elseif hs.timer.secondsSinceEpoch() - started < CLICK_WAIT then
+                smoke_hover_timer = hs.timer.doAfter(0.25, wait_open)
+            else
+                fail("bar click hover: clicking #clocks didn't open the dashboard")
+                after()
+            end
+        end
+        wait_open()
+    end)
+end
+
 -- Interactive NSWorkspace fallback (hs_adapter.open_app_script): verify
 -- its JXA ObjC bridge selectors, NSWorkspaceOpenConfiguration, and async
 -- completionHandler work on a real Mac without error. TextEdit is already
@@ -1404,8 +1476,10 @@ local function check_tiling()
                             check_middle_paste(function()
                                 check_centered_bar(function()
                                     check_click_away(function()
-                                        check_workspace_keys(function()
-                                            check_interactive_open(finish)
+                                        check_bar_click_hover(function()
+                                            check_workspace_keys(function()
+                                                check_interactive_open(finish)
+                                            end)
                                         end)
                                     end)
                                 end)

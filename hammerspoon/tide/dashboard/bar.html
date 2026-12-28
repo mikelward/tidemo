@@ -282,26 +282,30 @@ nav > button::after {
   margin: -1px;
 }
 /* Under the pointer the whole target shows, a rounded rect half pressed.
-   bar.js marks it .hover: the bar's window is never key, and WebKit only
-   follows the pointer in the key window, so :hover never fires here. */
+   bar.js marks it .hover: the bar's window is never key, so WebKit gets no
+   pointer-move or leave events — a click still latches :hover on the clicked
+   item until another click lands in the bar. Hover is driven solely by .hover,
+   so cancel tileco's :hover::after rules whenever .hover isn't set. */
+#logo:hover:not(.hover)::after,
+nav button:hover:not(.hover)::after,
+#clocks:hover:not(.hover)::after {
+  background: none;
+}
 #apple.hover::after,
 #logo.hover::after,
 nav > button.hover::after,
 #clocks.hover::after,
 #icons > button.icon.hover::after,
-#icons > button.icon:hover::after,
 #title.hover::after {
   background: var(--hover);
 }
 /* Over a window icon, the icon's target shows rather than the chip's: the
    chip's height and halfway to its neighbors, from its padding. Its corners
    are always round, so hovering doesn't move where a click goes. */
-nav > button:has(.app.hover)::after,
-nav > button:has(.app.win:hover)::after {
+nav > button:has(.app.hover)::after {
   background: none;
 }
-nav button .app.win.hover::before,
-nav button .app.win:hover::before {
+nav button .app.win.hover::before {
   background: var(--hover);
 }
 /* Held to the room between the two sides by bar.js, one line. */

@@ -4,6 +4,16 @@ on:
   pull_request:
     # `edited` so a retarget re-runs `lanes` against the new base.
     types: [opened, synchronize, reopened, edited]
+  # `pull_request_target` as well: its job definitions load from main, so a
+  # pull request editing this file can't rewrite the ones that post `lanes` as
+  # the lanes App (`init` and `finalize`). Two rules keep that safe: every job
+  # that reads the pull request checks out its merge ref explicitly, and no job
+  # that runs its code names a secret or holds a write token.
+  #
+  # TEMPORARY: `pull_request` and the `lanes` job stay until the
+  # ruleset takes `lanes` from the App. Until then a pull request runs twice.
+  pull_request_target:
+    types: [opened, synchronize, reopened, edited]
   push:
     branches: [main]
 
@@ -12,6 +22,24 @@ permissions:
   pull-requests: read
 
 jobs:
+  # Posts a pending `lanes` status as the lanes App before anything else runs.
+  # Only where the workflow file is main's: `pull_request` runs the pull
+  # request's own copy, and the `lanes` environment admits only main. No
+  # checkout: it reads nothing from the pull request.
+  init:
+    name: init
+    if: github.ref == 'refs/heads/main' && github.event_name != 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    environment: lanes
+    permissions: {}
+    steps:
+      - uses: mikelward/lanes@main
+        with:
+          mode: init
+          app-id: ${{ secrets.LANES_APP_ID }}
+          app-private-key: ${{ secrets.LANES_APP_PRIVATE_KEY }}
+
   # Sorts the diff into the code or docs lane (.github/lanes.conf; the
   # engine is mikelward/lanes). Pushes to main are always code.
   classify:
@@ -23,6 +51,10 @@ jobs:
     steps:
       - uses: actions/checkout@v5
         with:
+          ref: ${{ github.event.pull_request.number && format('refs/pull/{0}/merge', github.event.pull_request.number) || '' }}
+          # checkout refuses a fork's ref under pull_request_target without
+          # this. Safe: no job here that runs it holds a secret or a write token.
+          allow-unsafe-pr-checkout: true
           persist-credentials: false
       - uses: mikelward/lanes@main
         id: lane
@@ -37,6 +69,10 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          ref: ${{ github.event.pull_request.number && format('refs/pull/{0}/merge', github.event.pull_request.number) || '' }}
+          # checkout refuses a fork's ref under pull_request_target without
+          # this. Safe: no job here that runs it holds a secret or a write token.
+          allow-unsafe-pr-checkout: true
           persist-credentials: false
       # The tide for Linux and tide for Chrome commits copied here (make
       # sync), so a change there can't turn a pull request here red;
@@ -79,6 +115,10 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          ref: ${{ github.event.pull_request.number && format('refs/pull/{0}/merge', github.event.pull_request.number) || '' }}
+          # checkout refuses a fork's ref under pull_request_target without
+          # this. Safe: no job here that runs it holds a secret or a write token.
+          allow-unsafe-pr-checkout: true
           persist-credentials: false
       # conf's Karabiner rules, which tide turns on, beside tide's own:
       # Karabiner-Elements' own checker, as they are and as tide copies
@@ -104,6 +144,10 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          ref: ${{ github.event.pull_request.number && format('refs/pull/{0}/merge', github.event.pull_request.number) || '' }}
+          # checkout refuses a fork's ref under pull_request_target without
+          # this. Safe: no job here that runs it holds a secret or a write token.
+          allow-unsafe-pr-checkout: true
           persist-credentials: false
       - run: ci/install-check.sh
 
@@ -118,6 +162,10 @@ jobs:
     steps:
       - uses: actions/checkout@v5
         with:
+          ref: ${{ github.event.pull_request.number && format('refs/pull/{0}/merge', github.event.pull_request.number) || '' }}
+          # checkout refuses a fork's ref under pull_request_target without
+          # this. Safe: no job here that runs it holds a secret or a write token.
+          allow-unsafe-pr-checkout: true
           persist-credentials: false
       - uses: mikelward/lanes@main
         with:
@@ -129,3 +177,34 @@ jobs:
             test=${{ needs.test.result }}
             hammerspoon=${{ needs.hammerspoon.result }}
             install=${{ needs.install.result }}
+
+  # Publishes the verdict as the App's `lanes` status, which is what the
+  # ruleset is to require once the App has posted it. The `lanes` job above is
+  # not skipped on `pull_request_target`: GitHub counts a skipped required
+  # check as passed.
+  finalize:
+    name: Publish the lanes status
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    needs: [init, classify, test, hammerspoon, install]
+    if: ${{ !cancelled() && github.ref == 'refs/heads/main' && github.event_name != 'workflow_dispatch' }}
+    environment: lanes
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ github.event.pull_request.number && format('refs/pull/{0}/merge', github.event.pull_request.number) || '' }}
+          # As above. The checkout is read for .github/lanes.conf, never run.
+          allow-unsafe-pr-checkout: true
+          persist-credentials: false
+      - uses: mikelward/lanes@main
+        with:
+          mode: gate
+          pr: ${{ github.event.pull_request.number }}
+          classify-result: ${{ needs.classify.result }}
+          base-sha: ${{ needs.classify.outputs.base_sha }}
+          results: >-
+            test=${{ needs.test.result }}
+            hammerspoon=${{ needs.hammerspoon.result }}
+            install=${{ needs.install.result }}
+          app-id: ${{ secrets.LANES_APP_ID }}
+          app-private-key: ${{ secrets.LANES_APP_PRIVATE_KEY }}
