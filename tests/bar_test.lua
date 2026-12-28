@@ -1213,6 +1213,30 @@ t.test("the bar's page carries tileco's stylesheet and its own script", function
     t.eq(onerror ~= nil and onerror < html:find('modules["./bar.js"]', 1, true), true)
 end)
 
+t.test("the bar's own stylesheet neutralizes latched :hover when .hover isn't set", function()
+    local bar_html = read("bar.html")
+    local launcher_css = read("launcher.css")
+    -- Every :hover::after selector from launcher.css that targets an element
+    -- present in bar.html must be canceled by a :hover:not(.hover)::after rule.
+    for _, sel in ipairs({ "#logo", "nav button", "#clocks" }) do
+        assert(launcher_css:find(sel .. ":hover::after", 1, true), "launcher.css still styles " .. sel .. ":hover::after")
+        assert(bar_html:find(sel .. ":hover:not(.hover)::after", 1, true),
+            "bar.html must cancel " .. sel .. ":hover::after when .hover isn't set")
+    end
+    -- bar.html's own <style> block must not introduce bare :hover rules that
+    -- apply without :not(.hover) (clicking in a non-key WKWebView latches :hover).
+    local style = bar_html:match("<style>%s*/%*TIDE_CSS%*/%s*</style>%s*<style>(.-)</style>")
+    assert(style, "bar.html has its own style block")
+    -- Strip comments so prose mentioning :hover doesn't trip the check.
+    local bare = style:gsub("/%*.-%*/", "")
+    for line in bare:gmatch("[^\n]+") do
+        if line:find(":hover", 1, true) then
+            assert(line:find(":hover:not(.hover)", 1, true),
+                "bar.html has bare :hover rule: " .. line)
+        end
+    end
+end)
+
 t.test("the bar's page draws the chips, title, clocks and icons", function()
     local node = io.popen("command -v node"):read("l")
     if not node then

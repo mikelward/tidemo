@@ -164,6 +164,53 @@ const clockFiles = [{ path: "clocks.json", text: JSON.stringify({ clocks: ["Amer
     const sent = await tab.evaluate(() => window.__sent);
     assert.deepStrictEqual(sent, [{ uuid: "A", focus: 11 }], "clicking above the ring focuses window 11, not the workspace");
 
+    // In macOS's non-key bar window, clicking latches WebKit's :hover until
+    // another click lands in the bar. Hover must follow bar.js's .hover class
+    // alone, so :hover without .hover stays unhighlighted and .hover lights up.
+    await update({
+      uuid: "A",
+      workspaces: [{ n: "in", occupied: true, current: true, urgent: true, apps: ["com.a"], wins: [11] }],
+      app_icons: { "com.a": iconSvg },
+      title: "Notes",
+      icons,
+      clockFiles,
+    });
+    for (const [selector, pseudo] of [
+      ["#clocks", "::after"],
+      ["#logo", "::after"],
+      ["#workspaces button", "::after"],
+      ["#icons > button.icon", "::after"],
+      ["#workspaces button .app.win", "::before"],
+    ]) {
+      const pt = await tab.evaluate((sel) => {
+        const el = document.querySelector(sel);
+        const r = el.getBoundingClientRect();
+        // On a chip with an app icon, click its label so the chip itself takes :hover.
+        const box = sel === "#workspaces button" ? el.querySelector(".n").getBoundingClientRect() : r;
+        return { x: (box.left + box.right) / 2, y: (box.top + box.bottom) / 2 };
+      }, selector);
+      await tab.evaluate(() => window.tide.pointer(null));
+      await tab.mouse.click(pt.x, pt.y);
+      const state = await tab.evaluate(({ sel, ps, x, y }) => {
+        const el = document.querySelector(sel);
+        const bg = () => getComputedStyle(el, ps).backgroundColor;
+        const latched = { matchedHover: el.matches(":hover"), hasClass: el.classList.contains("hover"), bg: bg() };
+        window.tide.pointer(x, y);
+        const lit = { hasClass: el.classList.contains("hover"), bg: bg() };
+        window.tide.pointer(null);
+        const cleared = { matchedHover: el.matches(":hover"), hasClass: el.classList.contains("hover"), bg: bg() };
+        return { latched, lit, cleared };
+      }, { sel: selector, ps: pseudo, x: pt.x, y: pt.y });
+      assert.strictEqual(state.latched.matchedHover, true, `${selector} should match :hover after click`);
+      assert.strictEqual(state.latched.hasClass, false, `${selector} should not have .hover before tide.pointer`);
+      assert.strictEqual(state.latched.bg, "rgba(0, 0, 0, 0)", `${selector}${pseudo} should stay clear on :hover alone`);
+      assert.strictEqual(state.lit.hasClass, true, `${selector} should get .hover from tide.pointer`);
+      assert.notStrictEqual(state.lit.bg, "rgba(0, 0, 0, 0)", `${selector}${pseudo} should light up on .hover`);
+      assert.strictEqual(state.cleared.matchedHover, true, `${selector} still matches :hover while pointer sits there`);
+      assert.strictEqual(state.cleared.hasClass, false, `${selector} loses .hover on tide.pointer(null)`);
+      assert.strictEqual(state.cleared.bg, "rgba(0, 0, 0, 0)", `${selector}${pseudo} should clear on tide.pointer(null) even while :hover is latched`);
+    }
+
     assert.deepStrictEqual(errors, []);
     await context.close();
   } finally {
