@@ -2196,8 +2196,12 @@ stock keys:
 - **symbolichotkeys:**
   - 118–126 ("Switch to Desktop N"), which the Amethyst setup put on
     Option+1…9;
-  - 64 (Spotlight on Option+Space): Spotlight moves back to Cmd+Space,
-    physical Ctrl+Space;
+  - 64 (Spotlight): under `--super win` (the PC keyboard rotation), Spotlight
+    moves to Control+Space (physical Alt+Space, and an Apple keyboard's
+    Cmd+Space) so physical Ctrl+Space stays free, with 60 ("Select the
+    previous input source") turned off at its stock Control+Space; without
+    the rotation (`--super option` or `--super none`), Spotlight goes back
+    to Cmd+Space;
   - 79 and 81 (Ctrl+Option+arrows, move a Space left and right);
   - 32 and 33 (Ctrl+Up and Ctrl+Down, Mission Control and App Exposé),
     which tide's overview takes (§6.9).
@@ -3110,8 +3114,10 @@ tab, the search field naming the tab you're in.
 - **Kept out of screen shares,** as tide for Linux keeps its launcher out (tide for Linux §12),
   by marking tide's windows unshareable (`NSWindow.sharingType`)
   *(unverified that screen sharing still honors it on macOS 26)*.
-- **Spotlight stays** on Cmd+Space, physical Ctrl+Space (§7.3). In macOS
-  26, tide's commands can also appear there as App Intents (§2.6).
+- **Spotlight** sits on Control+Space (physical Alt+Space) under `--super win`
+  so physical Ctrl+Space stays free, or on Cmd+Space without the PC keyboard
+  rotation (§7.3). In macOS 26, tide's commands can also appear there as App
+  Intents (§2.6).
 
 ### 9.1 The picker
 
