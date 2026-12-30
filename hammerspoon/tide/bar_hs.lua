@@ -409,6 +409,14 @@ function M.new(tide)
     -- A bar item's tip, or the full title's, below a bar (above one along
     -- the bottom) (SPEC.md §8),
     -- drawn as the tray's tips are: the page can't draw past its own strip.
+    local function run(v, js)
+        v.view:evaluateJavaScript(js, function(_, err)
+            if dashboard.js_failed(err) then
+                log("bar: " .. hs.inspect(err))
+            end
+        end)
+    end
+
     local TIP_MAX = 600
     -- The tip on screen, if any: its canvas, and the display and bar frame
     -- it was drawn for, so it goes with that bar (drop_orphaned_tip).
@@ -417,6 +425,24 @@ function M.new(tide)
         if tip then
             tip.canvas:delete()
             tip = nil
+        end
+    end
+    -- Hides an active tip and resets bar.js's dedup state so hovering the
+    -- same item again still re-shows its tooltip.
+    local function dismiss_tip()
+        local prev = tip
+        hide_tip()
+        local v = prev and self.views[prev.uuid]
+        if v and v.ready then
+            run(v, "tide.clearTip()")
+        end
+    end
+    -- A blocking popupMenu runs in AppKit's modal loop (and drags down a menu
+    -- emit mouseDragged, not mouseMoved), so resync bar hover on return.
+    local function resync_pointer()
+        local p = try("the pointer position", hs.mouse.absolutePosition)
+        if p then
+            self.tell_pointer(p.x, p.y)
         end
     end
     local function show_tip(uuid, t)
@@ -464,7 +490,7 @@ function M.new(tide)
         if not v or v.hidden then
             return
         end
-        hide_tip()
+        dismiss_tip()
         self.session_menu = self.session_menu or hs.menubar.new(false)
         if not self.session_menu then
             log("bar: couldn't make the session menu")
@@ -480,6 +506,7 @@ function M.new(tide)
         self.session_menu:setMenu(menu)
         local x = v.frame.x + (tonumber(where.x) or v.frame.w)
         self.session_menu:popupMenu(bar.menu_point(v.frame, x, menu, at()))
+        resync_pointer()
     end
 
     -- The volume popover under the speaker of display `uuid`'s bar (above
@@ -490,7 +517,7 @@ function M.new(tide)
         if not v or v.hidden then
             return
         end
-        hide_tip()
+        dismiss_tip()
         if not self.volume_popover then
             local ok, p = pcall(volume_hs.new, tide, popover_ops)
             if not ok then
@@ -546,7 +573,7 @@ function M.new(tide)
         if not v or v.hidden then
             return
         end
-        hide_tip()
+        dismiss_tip()
         self.apple_popup = self.apple_popup or hs.menubar.new(false)
         if not self.apple_popup then
             log("bar: couldn't make the Apple menu")
@@ -565,6 +592,7 @@ function M.new(tide)
         end, at())
         self.apple_popup:setMenu(menu)
         self.apple_popup:popupMenu(bar.menu_point(v.frame, bar.apple_x(v.frame, where), menu, at()))
+        resync_pointer()
     end
 
     local function on_message(msg, from)
@@ -578,12 +606,17 @@ function M.new(tide)
         -- Out of the page's own callback before changing what's on screen.
         tide.adapter.after(0, function()
             bar.handle(tide.wm, body, {
-                open = open_url,
+                open = function(url)
+                    dismiss_tip()
+                    open_url(url)
+                end,
                 dashboard = function(uuid)
+                    dismiss_tip()
                     tide.dashboard.show(uuid)
                 end,
                 -- tide's logo: the switcher on Launch, or closed if open.
                 switcher = function()
+                    dismiss_tip()
                     tide.launcher.toggle()
                 end,
                 toggle = toggle,
@@ -597,12 +630,14 @@ function M.new(tide)
                 tray = show_menu_bar,
                 -- The "+n" chip over a notch: every workspace, in the switcher.
                 workspaces = function()
+                    dismiss_tip()
                     tide.launcher.show("workspaces")
                 end,
                 sound = show_sound,
                 -- A right-click: that item's settings page (SPEC.md §8), or
                 -- with "" the first, even with the window open on another.
                 settings = function(page)
+                    dismiss_tip()
                     tide.settings.show(page)
                 end,
             })
@@ -626,14 +661,6 @@ function M.new(tide)
     end
     self.icon_of = icon_of
 
-    local function run(v, js)
-        v.view:evaluateJavaScript(js, function(_, err)
-            if dashboard.js_failed(err) then
-                log("bar: " .. hs.inspect(err))
-            end
-        end)
-    end
-
     local function push(v, title)
         if not v.ready then
             return
@@ -655,10 +682,9 @@ function M.new(tide)
         run(v, "tide.update(" .. json .. ")")
     end
 
-    -- Hover. The bar's window never becomes key, and WebKit follows the
-    -- pointer only in the key window, so :hover never fires there; tide
-    -- tells the page where the pointer is instead, on every move over a
-    -- bar, and that it left.
+    -- Hover. The bar's window never becomes key, so WebKit gets no pointer-move
+    -- or exit events; tide tells the page where the pointer is instead, on
+    -- every move over a bar, and that it left.
     local hovered
     -- Where the pointer is, told to the page at most 30 times a second
     -- (bar.throttle): running the page's JavaScript on every move slowed
@@ -745,8 +771,12 @@ function M.new(tide)
         if not tip or not bar.tip_orphaned(tip.uuid, tip.frame, self.views) then
             return
         end
-        local v = self.views[tip.uuid]
+        local uuid = tip.uuid
+        local v = self.views[uuid]
         hide_tip()
+        if hovered == uuid then
+            hovered = nil
+        end
         if v and v.ready then
             run(v, "tide.pointer(null)")
         end
@@ -807,6 +837,9 @@ function M.new(tide)
             if not present[uuid] then
                 v.view:delete()
                 self.views[uuid] = nil
+                if hovered == uuid then
+                    hovered = nil
+                end
             end
         end
         drop_orphaned_tip()
@@ -837,6 +870,12 @@ function M.new(tide)
                 v.hidden = hide
                 if hide then
                     v.view:hide()
+                    if hovered == v.uuid then
+                        hovered = nil
+                        if v.ready then
+                            run(v, "tide.pointer(null)")
+                        end
+                    end
                 else
                     v.view:show()
                 end

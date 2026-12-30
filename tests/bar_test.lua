@@ -1237,6 +1237,14 @@ t.test("the bar's own stylesheet neutralizes latched :hover when .hover isn't se
     end
 end)
 
+t.test("the bar disables text selection so double-clicking the title or dragging clocks leaves no highlight", function()
+    local bar_html = read("bar.html")
+    local style = bar_html:match("<style>%s*/%*TIDE_CSS%*/%s*</style>%s*<style>(.-)</style>")
+    assert(style, "bar.html has its own style block")
+    assert(style:find("user%-select:%s*none"), "bar.html sets user-select: none")
+    assert(style:find("%-webkit%-user%-select:%s*none"), "bar.html sets -webkit-user-select: none")
+end)
+
 t.test("the bar's page draws the chips, title, clocks and icons", function()
     local node = io.popen("command -v node"):read("l")
     if not node then

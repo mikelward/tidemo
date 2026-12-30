@@ -19,6 +19,8 @@ window.onerror = (message, source, line, column) => {
 body {
   background: var(--bar);
   overflow: hidden;
+  -webkit-user-select: none;
+  user-select: none;
 }
 /* The bar's three zones (SPEC.md §8): left from the bar's left edge, right
    ending at its right edge, each as wide as what it holds, and center on

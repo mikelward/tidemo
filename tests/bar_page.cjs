@@ -654,6 +654,15 @@ assert.strictEqual(tipOf(), JSON.stringify({ text: "ABC-123 fix the login page",
 mutedMicIcon.rect = { left: 1800, right: 1820, top: 10, bottom: 26, width: 20, height: 16 };
 point(mutedMicIcon);
 assert.strictEqual(tipOf(), JSON.stringify({ text: "Microphone muted", x: 1810 }));
+// When Hammerspoon hides a tip on click, clearTip() resets bar.js's dedup
+// state without dropping .hover, so re-pointing at the same item re-shows it.
+const tipsBefore = sent.filter((m) => m.tip).length;
+sandbox.tide.clearTip();
+assert.ok(mutedMicIcon.classList.contains("hover"), "clearTip keeps .hover");
+assert.strictEqual(sent.filter((m) => m.tip).length, tipsBefore, "clearTip sends nothing itself");
+point(mutedMicIcon);
+assert.strictEqual(sent.filter((m) => m.tip).length, tipsBefore + 1, "re-pointing after clearTip re-sends the tip");
+assert.strictEqual(tipOf(), JSON.stringify({ text: "Microphone muted", x: 1810 }));
 point(shortChip);
 assert.strictEqual(tipOf(), JSON.stringify({ text: "" }), "a whole name has no tip");
 point(shortChip.children[1]);
