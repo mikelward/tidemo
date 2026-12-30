@@ -225,7 +225,7 @@ function M.new(tide)
         if w then
             w:focus()
         end
-        away.start({ s.full }, close)
+        away.start({ s.full }, close, hs.drawing.windowLevels.modalPanel)
     end
 
     return self

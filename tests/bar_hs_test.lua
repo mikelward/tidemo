@@ -364,4 +364,10 @@ t.test("hiding a bar clears hover even when no tooltip was showing", function()
     t.eq(has_js(w.view.js, "tide.pointer(null)"), true, "hover cleared when bar hides without a tip")
 end)
 
+t.test("frames reports each bar's window level so clickaway knows when a bar sits above an overlay", function()
+    local w = world()
+    local frames = w.bar.frames()
+    t.eq(frames.A.level, "floating")
+end)
+
 t.done("bar_hs")

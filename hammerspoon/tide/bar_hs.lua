@@ -885,12 +885,12 @@ function M.new(tide)
         drop_orphaned_tip()
     end
 
-    -- The bar's frames, for the smoke test.
+    -- The bar's frames, for clickaway and the smoke test.
     function self.frames()
         local out = {}
         for uuid, v in pairs(self.views) do
             local f = v.view:frame()
-            out[uuid] = { x = f.x, y = f.y, w = f.w, h = f.h, hidden = v.hidden or false }
+            out[uuid] = { x = f.x, y = f.y, w = f.w, h = f.h, hidden = v.hidden or false, level = v.level }
         end
         return out
     end

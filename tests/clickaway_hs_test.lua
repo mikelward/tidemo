@@ -140,4 +140,77 @@ t.test("a tap that can't start is logged, and the popup still opens", function()
     t.eq(w.logs[1]:find("clickaway: watching for a click outside", 1, true) ~= nil, true)
 end)
 
+t.test("a click on a bar above a full-screen overlay closes it even inside keep", function()
+    local w = world()
+    local bars = { { x = 0, y = 0, w = 1920, h = 36, level = 24 } }
+    w.away = clickaway.new(w.hs, {
+        after = function(_, fn)
+            w.later[#w.later + 1] = fn
+        end,
+        now = function()
+            return w.clock
+        end,
+        log = function(line)
+            w.logs[#w.logs + 1] = line
+        end,
+        bars = function()
+            return bars
+        end,
+    })
+    -- Full-screen overlay at modalPanel (8), bar at mainMenu (24).
+    w.away.start({ { x = 0, y = 0, w = 1920, h = 1080 } }, function(refocus)
+        w.closed[#w.closed + 1] = refocus
+    end, 8)
+    w.click(100, 18)
+    w.turn()
+    t.eq(w.closed, { true }, "clicking the bar above modalPanel closes the overlay and refocuses")
+    t.eq(w.away.reopening(), true, "same click doesn't immediately reopen")
+
+    -- Bar below modalPanel (floating = 3): overlay covers the bar, so the click stays inside keep.
+    bars = { { x = 0, y = 0, w = 1920, h = 36, level = 3 } }
+    w.closed = {}
+    w.away.start({ { x = 0, y = 0, w = 1920, h = 1080 } }, function(refocus)
+        w.closed[#w.closed + 1] = refocus
+    end, 8)
+    w.click(100, 18)
+    w.turn()
+    t.eq(w.closed, {}, "clicking over a bar hidden under the overlay doesn't trigger clickaway")
+end)
+
+t.test("a right-click on a bar closes without refocusing so Settings keeps focus", function()
+    local w = world()
+    w.open()
+    w.fn({
+        location = function()
+            return { x = 100, y = 10 }
+        end,
+        getType = function()
+            return w.hs.eventtap.event.types.rightMouseDown
+        end,
+    })
+    w.turn()
+    t.eq(w.closed, { false }, "right-click on bar opens Settings without refocusing previous window")
+end)
+
+t.test("deps resolves named bar window levels to numeric levels", function()
+    local fake_hs = {
+        drawing = { windowLevels = { floating = 3, modalPanel = 8, mainMenu = 24, status = 25 } },
+        timer = { secondsSinceEpoch = function() return 0 end },
+    }
+    local d = clickaway.deps(fake_hs, {
+        adapter = { after = function() end, log = function() end },
+        bar = {
+            frames = function()
+                return {
+                    A = { x = 0, y = 0, w = 1440, h = 36, hidden = false, level = "status" },
+                    B = { x = 1440, y = 0, w = 1440, h = 36, hidden = true, level = "mainMenu" },
+                }
+            end,
+        },
+    })
+    local got = d.bars()
+    t.eq(#got, 1)
+    t.eq(got[1].level, 25)
+end)
+
 t.done("clickaway_hs_test")

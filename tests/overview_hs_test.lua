@@ -17,7 +17,7 @@ local function stub()
                 return "{}"
             end,
         },
-        drawing = { windowLevels = { modalPanel = 8 } },
+        drawing = { windowLevels = { floating = 3, modalPanel = 8, mainMenu = 24, status = 25 } },
         timer = {
             secondsSinceEpoch = function()
                 return s.clock or 0
@@ -140,7 +140,7 @@ local function stub()
         wm = wm,
         bar = {
             frames = function()
-                return { A = { x = 0, y = 0, w = 1920, h = 30, hidden = false } }
+                return { A = { x = 0, y = 0, w = 1920, h = 30, hidden = false, level = s.bar_level } }
             end,
         },
         adapter = {
@@ -347,6 +347,21 @@ t.test("an external window close stops the click-away tap", function()
     v.window("closing", v)
     t.eq(s.wm.holding_keyboard, false)
     t.eq(s.click, nil, "click-away tap stopped on external close")
+end)
+
+t.test("clicking a bar sitting above the overview closes it", function()
+    local s = stub()
+    s.bar_level = "status"
+    local v = open(s, "all")
+    s.click(100, 15)
+    t.eq(v.deleted, true, "click on status-level bar closes modalPanel overview")
+    t.eq(s.wm.holding_keyboard, false)
+
+    s.clock = 10
+    s.bar_level = "floating"
+    v = open(s, "all")
+    s.click(100, 15)
+    t.eq(v.deleted, false, "click inside overview over floating bar stays inside overview")
 end)
 
 t.done("overview_hs")
