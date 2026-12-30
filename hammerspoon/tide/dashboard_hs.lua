@@ -149,7 +149,7 @@ function M.new(tide)
         if w then
             w:focus()
         end
-        away.start({ s.full }, close)
+        away.start({ s.full }, close, hs.drawing.windowLevels.modalPanel)
     end
 
     -- The clocks files changed: an open dashboard shows them now.

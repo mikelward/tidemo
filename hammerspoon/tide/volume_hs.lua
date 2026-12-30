@@ -6,6 +6,7 @@
 local brand = require("tide.brand")
 local clickaway = require("tide.clickaway_hs")
 local dashboard = require("tide.dashboard")
+local jsonsafe = require("tide.jsonsafe")
 local volume = require("tide.volume")
 
 local M = {}
@@ -57,11 +58,17 @@ function M.new(tide, ops)
         end
     end
 
+    local encode = jsonsafe.encoder(function(v)
+        return hs.json.encode(v)
+    end, log, "volume")
     local function push()
         if not view then
             return
         end
-        local json = hs.json.encode(ops.state())
+        local json = encode(ops.state())
+        if not json then
+            return
+        end
         view:evaluateJavaScript("tide.update(" .. json .. ")", function(_, err)
             if dashboard.js_failed(err) then
                 log("volume: " .. hs.inspect(err))
@@ -74,7 +81,7 @@ function M.new(tide, ops)
         set_mute = ops.set_mute,
         use = ops.use,
         settings = function()
-            close(true)
+            close(false)
             ops.settings()
         end,
         close = function()
@@ -151,7 +158,7 @@ function M.new(tide, ops)
         if w then
             w:focus()
         end
-        away.start({ box }, close)
+        away.start({ box }, close, hs.drawing.windowLevels.popUpMenu)
     end
 
     -- The output, its volume or the outputs changed: an open popover shows

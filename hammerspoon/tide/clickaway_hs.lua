@@ -45,9 +45,10 @@ function M.new(hs, d)
         end
     end
 
-    -- While open, a click outside every box in `keep` calls close(refocus)
-    -- once, on the next turn, out of the tap's own callback.
-    function self.start(keep, close)
+    -- While open, a click outside every box in `keep` — or on a bar sitting
+    -- above `level`, which takes clicks even over a full-screen overlay —
+    -- calls close(refocus) once, on the next turn, out of the tap's callback.
+    function self.start(keep, close, level)
         self.stop()
         local mine
         local made, err = pcall(function()
@@ -57,10 +58,24 @@ function M.new(hs, d)
                     return false
                 end
                 local p = e:location()
-                if any(p, keep) then
+                local bars = d.bars()
+                local on_bar_above = false
+                if level ~= nil then
+                    for _, b in ipairs(bars or {}) do
+                        if b.level ~= nil and b.level > level and M.inside(p, b) then
+                            on_bar_above = true
+                            break
+                        end
+                    end
+                end
+                if not on_bar_above and any(p, keep) then
                     return false
                 end
-                local refocus = any(p, d.bars())
+                -- A right-click anywhere on the bar opens Settings (contextmenu
+                -- fires on mouseDown), so refocusing the previous window would
+                -- fight Settings for focus.
+                local right = e.getType and e:getType() == types.rightMouseDown
+                local refocus = not right and (on_bar_above or any(p, bars))
                 closed_at = d.now()
                 self.stop()
                 d.after(0, function()
@@ -103,9 +118,11 @@ function M.deps(hs, tide)
                 tide.adapter.log("clickaway: reading the bars' frames: " .. tostring(frames))
                 return out
             end
+            local levels = hs.drawing and hs.drawing.windowLevels
             for _, f in pairs(frames) do
                 if not f.hidden then
-                    out[#out + 1] = f
+                    local lvl = type(f.level) == "number" and f.level or (levels and f.level and levels[f.level]) or nil
+                    out[#out + 1] = { x = f.x, y = f.y, w = f.w, h = f.h, level = lvl }
                 end
             end
             return out

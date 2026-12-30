@@ -355,7 +355,7 @@ function M.new(tide)
         if w then
             w:focus()
         end
-        away.start({ launcherpage.frame(s.full) }, close)
+        away.start({ launcherpage.frame(s.full) }, close, hs.drawing.windowLevels.modalPanel)
         step("focus")
     end
 
