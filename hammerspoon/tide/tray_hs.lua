@@ -53,9 +53,9 @@ function M.new(tide)
         return img or nil
     end
 
-    local function hide_tip()
-        if tip then
-            tip:delete()
+    local function hide_tip(uuid)
+        if tip and (uuid == nil or tip.uuid == uuid) then
+            tip.canvas:delete()
             tip = nil
         end
     end
@@ -71,8 +71,8 @@ function M.new(tide)
         local w = math.min(TIP_MAX, math.ceil(size.w)) + 18
         local h = math.ceil(size.h) + 10
         local c = M.colors()
-        tip = M.floating(hs.canvas.new(tray.tip_frame(st.frame, i, w, h, s.area)))
-        tip:appendElements({
+        local canvas = M.floating(hs.canvas.new(tray.tip_frame(st.frame, i, w, h, s.area)))
+        canvas:appendElements({
             type = "rectangle",
             action = "fill",
             fillColor = c.tip,
@@ -85,7 +85,8 @@ function M.new(tide)
             textLineBreak = "truncateTail",
             frame = { x = 9, y = 5, w = w - 18, h = h - 10 },
         })
-        tip:show()
+        canvas:show()
+        tip = { canvas = canvas, uuid = st.uuid }
     end
 
     local function on_mouse(uuid, msg, id)
@@ -97,9 +98,9 @@ function M.new(tide)
         if msg == "mouseEnter" then
             show_tip(st, i)
         elseif msg == "mouseExit" then
-            hide_tip()
+            hide_tip(uuid)
         elseif msg == "mouseUp" then
-            hide_tip()
+            hide_tip(uuid)
             local item = st.items[i]
             if not item then
                 return
@@ -112,6 +113,9 @@ function M.new(tide)
     end
 
     local function draw(uuid, st)
+        -- Elements may have shifted or vanished under a stationary pointer
+        -- without firing mouseExit, so drop any tooltip on this display.
+        hide_tip(uuid)
         local c = self.canvases[uuid]
         if not c then
             c = M.floating(hs.canvas.new(st.frame))
@@ -179,7 +183,7 @@ function M.new(tide)
                 self.canvases[uuid] = nil
                 self.shown[uuid] = nil
                 self.keys[uuid] = nil
-                hide_tip()
+                hide_tip(uuid)
             end
         end
     end

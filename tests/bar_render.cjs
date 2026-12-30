@@ -211,6 +211,22 @@ const clockFiles = [{ path: "clocks.json", text: JSON.stringify({ clocks: ["Amer
       assert.strictEqual(state.cleared.bg, "rgba(0, 0, 0, 0)", `${selector}${pseudo} should clear on tide.pointer(null) even while :hover is latched`);
     }
 
+    // Double-clicking the title (which maximizes) or dragging across the clocks
+    // must not leave text selected in the bar.
+    const titleBox = await box("title-text");
+    await tab.mouse.dblclick((titleBox.left + titleBox.right) / 2, 18);
+    const clocksBox = await box("clocks");
+    await tab.mouse.move(clocksBox.left + 4, 18);
+    await tab.mouse.down();
+    await tab.mouse.move(clocksBox.right - 4, 18);
+    await tab.mouse.up();
+    const sel = await tab.evaluate(() => ({
+      text: window.getSelection().toString(),
+      userSelect: getComputedStyle(document.body).userSelect,
+    }));
+    assert.strictEqual(sel.userSelect, "none", "bar body disables text selection");
+    assert.strictEqual(sel.text, "", "double-clicking title or dragging clocks selects no text");
+
     assert.deepStrictEqual(errors, []);
     await context.close();
   } finally {

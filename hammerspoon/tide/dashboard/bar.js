@@ -902,6 +902,10 @@ window.tide = {
     pointerAt = x === null || x === undefined ? null : { x, y };
     markHover();
   },
+  // tide hid the tooltip on a click, so re-hovering the same item asks again.
+  clearTip() {
+    tipSent = JSON.stringify({ text: "" });
+  },
 };
 
 document.getElementById("workspaces").addEventListener("wheel", (e) => {
